@@ -864,7 +864,7 @@ inline constexpr AirColumn kAirColumns[37] = {
     {3.83656249, 8226, 10.3082707, -2.95005019, 3.32507449, -2.79329601},
     {4.00193498, 8753, 17.7906504, -3.89474894, 0.567446147, -2.58138758},
   }},
-  {92, 0.9, 1, 20, {   // G#6
+  {92, 0.93, 0.95, 20, {   // G#6
     {20.9950764, 538, 29.8888889, -124.219613, 1.3384803, -0.351476255},
     {15.8213123, 1074, 31.5882353, -94.3410507, 1.61349716, 0.294834648},
     {4.17997268, 1376, 36.2105263, -19.1143742, -1.18075117, -2.50640254},
@@ -933,7 +933,7 @@ inline constexpr AirColumn kAirColumns[37] = {
     {2.17571711, 8246, 24.2529412, -3.23781882, 2.05016799, -0.962038682},
     {3.16454333, 8760, 25.9171598, -3.36093687, 1.49747096, -1.57115587},
   }},
-  {95, 0.87, 0.85, 21, {   // B6
+  {95, 0.96, 0.85, 21, {   // B6
     {21.0817775, 578, 28.9, -133.858025, 1.31555315, -0.470658746},
     {12.8638282, 1091, 32.0882353, -80.9432252, 1.63181756, -0.257230027},
     {8.64897506, 1437, 34.2142857, -50.4491298, 1.55372637, 1.0730431},
@@ -956,7 +956,7 @@ inline constexpr AirColumn kAirColumns[37] = {
     {3.59654026, 8238, 10.3233083, -2.95102385, 3.30717946, -1.58140739},
     {3.29281552, 8772, 19.3215859, -4.02772156, 1.06294865, -1.82130447},
   }},
-  {96, 0.9, 0.85, 23, {   // C7
+  {96, 0.96, 0.85, 23, {   // C7
     {19.6115281, 495, 30.9375, -123.798069, 1.22993866, -0.829341272},
     {14.123585, 987, 30.84375, -89.4950818, 1.70412152, -0.591439653},
     {4.45358491, 1242, 32.6842105, -21.2253262, 0.700173499, 2.34805303},
@@ -1039,24 +1039,22 @@ inline constexpr double kDrift[kHighestNote - kLowestNote + 1][3] = {
   {-4.9, 16.9, 26.8},  // F6
   {-7.9, 13.3, 23.6},  // F#6
   {-11.0, 10.3, 21.4},  // G6
-  {0.3, 19.9, 30.6},  // G#6
+  {-0.4, 19.1, 29.9},  // G#6
   {-11.4, 5.2, 14.8},  // A6
   {-28.8, -11.7, -1.3},  // A#6
-  {-10.2, 4.8, 14.4},  // B6
-  {13.5, 23.9, 30.9},  // C7
+  {-12.5, 2.4, 12.1},  // B6
+  {12.3, 22.7, 29.7},  // C7
 };
 
 // A tongued start: extra pressure (a fraction), and factors on distance and thickness, held for some periods of the
 // note and then eased away, while the pressure rises over other periods.
-struct Tongue { double pressure, distance, thickness, held, rise; };
-inline constexpr int kLastLowTongue = 68;   // G#4: kTongueLow up to here, kTongueHigh above
-inline constexpr Tongue kTongueLow[3] = {
-  {0.044, 1.351, 0.952, 70.382, 13.454},  // pp
-  {0.026, 1.4, 1.01, 85.196, 20.035},  // mf
-  {-0.379, 1.121, 1.069, 32.474, 14.039},  // ff
+// The jet is also swung at the note's own pitch, by `nudge` half-widths, over `nudgePeriods`.
+struct Tongue { double pressure, distance, thickness, held, rise, nudge, nudgePeriods; };
+inline constexpr Tongue kTongue[3] = {
+  {-0.01, 1.397, 0.881, 8, 18.5, 0.418, 24.6},  // pp
+  {0.426, 1.394, 1.266, 8, 24.9, 0.485, 25},  // mf
+  {0.355, 1.4, 0.922, 8, 25, 0.464, 25},  // ff
 };
-inline constexpr Tongue kTongueHigh = {0.154, 1.106, 0.993, 105, 10};
-inline constexpr double kTonguePerOctave = 0.961, kTongueLoud = -0.23;   // more of kTongueHigh on high notes, less when loud
 
 // Vibrato's swing at full depth: pressure and width as fractions, and cover, which falls as the pressure rises.
 struct Swing { double pressure, width, cover; };

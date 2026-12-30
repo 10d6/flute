@@ -5,8 +5,8 @@ hole of a computed Boehm flute. It is a synth built on
 [synthkit](https://github.com/10d6/synthkit), and runs in the browser and as a
 VST3 / AU plugin.
 
-**Status:** playable, one tongued note at a time or several players at once, from
-C4 to C7. Slurs, vibrato and a room are still to come: see [the plan](docs/PLAN.md).
+**Status:** playable, slurred, tongued or several players at once, from C4 to C7.
+Vibrato and a room are still to come: see [the plan](docs/PLAN.md).
 
 ## Playing it
 
@@ -22,6 +22,9 @@ C4 to C7. Slurs, vibrato and a room are still to come: see [the plan](docs/PLAN.
 a breath controller (CC 2) or an expression pedal (CC 11) moves it. Velocity adds
 to it, and sets how hard the note is tongued. With a breath controller, turn
 *Velocity* down in the *Playing* panel.
+
+**Legato** slurs from one held key to the next; leave a gap to tongue. *Mono*
+tongues every note, and *Poly* plays several flutes at once.
 
 ## Building
 

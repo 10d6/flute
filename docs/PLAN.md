@@ -9,11 +9,11 @@ listening.
 |---|---|---|
 | **1. Identity, tables, references** (done) | `synth.json`. `tools/tables.py` writes the 37 air columns, their radiation and the player's settings as C++ tables, and what the research model plays as numbers | The tables regenerate identically; CI passes |
 | **2. The flute in C++** (done) | Jet, air column and radiation in `src/model/`, without synthkit | All 37 notes at pp, mf and ff match the references within limits set there; the sample rate is chosen; speed is measured natively and in the browser |
-| **3. First playable flute** (this one) | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander. Tuning, from PR 5: every note in tune at mf, and a control for how far pitch follows loudness | It plays in the preview; every note stops. *Listening* |
-| **4. Slurs and legato** | Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
-| **5. Vibrato, bend, glide, tunings** | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3; glide between fingerings | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
+| **3. First playable flute** (done) | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander. Tuning, from PR 5: every note in tune at mf, and a control for how far pitch follows loudness | It plays in the preview; every note stops. *Listening* |
+| **4. Slurs and legato** (this one) | Starts that don't squeak, most of what PR 7 was for. Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
+| **5. Vibrato, bend, glide, tunings** | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3, and glide from PR 4 | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
 | **6. Tone: the second harmonic** | A better jet law, then a refit of every setting, with a B foot and the low B. The least certain PR (below) | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
-| **7. Attacks, and one set of rules** | Faster starts on C4–D4, soft B6 and C7. Remove the switch between two tongued starts at G♯4/A4, and the seven notes with their own lip settings if possible | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
+| **7. Evenness, and one set of rules** | One tongued start for all notes came with PR 4. Left: the eleven notes with their own lip settings, and how responsive the low notes are to play | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
 | **8. Air and techniques** | Breath noise as a control, breathed attacks, flutter-tongue, overblown harmonics. Notes above C7 if they work | Each is playable and none breaks ordinary notes |
 | **9. Room, page, presets** | synthkit's reverb and EQ, final layout, solo and section presets. In Poly each voice is another player, slightly different | Presets pass `--check` |
 | **10. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
@@ -186,6 +186,25 @@ written confirmation before a commercial release.
 - **Browser speed** (Chromium, one cloud core): a phrase 19× real time, eight players at ff
   5×. The horn managed 11 and 2.2. Eight at ff push the limiter by 4 dB. For PR 10.
 
+## Learned in PR 4
+
+- **The low notes' squeak was the model's,** not the flute's. Tongued harder than the research
+  ever tried, C4 to G♯4 locked onto a resonance two octaves up, up to 17 dB louder than the note, for
+  0.1 to 0.4 s: 9 or 10 starts of 10 at pp to f. It stopped at A4, where the research's other tongued start took
+  over. The tests missed it because they listened from 0.6 s on. They now follow each note from its start.
+- **A nudge at the note's own pitch cures it.** As the tongue lets go the jet swings a little at that
+  pitch for about 25 periods, so the right resonance is going before another can take over. One
+  start now serves every note and loudness (`STARTS`), fitted on 11 notes: no squeak or late start in 999,
+  and the right note in 555 of 555. C4 is there after about 70 ms, where it took 150, or over 400 with a squeak.
+  This is a device to get the right result, not something measured on a player.
+- **Slurs need it too.** The research's crossfade alone landed 87 % of all slurs up to an octave within
+  150 ms. With the nudge, lips that move in 15 ms, and the jet easing off while the fingers move:
+  2192 of 2196, after 15 ms (median). The four left are leaps up to G♯6 and B6 from C6 and C♯6.
+- **G♯6, B6 and C7** have new lip settings. The first two are no longer 4 to 7 dB too quiet: the largest step
+  in a chromatic scale at mf is 2.1 dB.
+- **Slurs dip in level for an instant,** to roughly half. To be judged by ear.
+- **Glide** runs the fingers through the notes in between, bending each a little.
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -193,3 +212,4 @@ written confirmation before a commercial release.
 | Research 1, first sound | "I think it sounds quite good for a first round!" | | |
 | Research 2, *Morning Mood* | "Things sound great so far" | | |
 | Research 3, vibrato and tongued scale | "I liked the sound of the last demo" | | This synth |
+| PR 3 | Low notes "very soft and breathy until they squeak loudly"; perhaps easier to play later. Note endings "sound fine" | The squeak is real: a wrong resonance, two octaves up, at the start of hard-tongued notes from C4 to G♯4. Soft and breathy is right for these notes | PR 4: new starts. How easily they play: PR 7 |
