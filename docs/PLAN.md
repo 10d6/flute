@@ -7,8 +7,8 @@ listening.
 
 | PR | What | Done when |
 |---|---|---|
-| **1. Identity, tables, references** (this one) | `synth.json`. `tools/tables.py` writes the 37 air columns, their radiation and the player's settings as C++ tables, and what the research model plays as numbers | The tables regenerate identically; CI passes |
-| **2. The flute in C++** | Jet, air column and radiation in `src/model/`, without synthkit | All 37 notes at pp, mf and ff match the references within limits set there; the sample rate is chosen; speed is measured natively and in the browser |
+| **1. Identity, tables, references** (done) | `synth.json`. `tools/tables.py` writes the 37 air columns, their radiation and the player's settings as C++ tables, and what the research model plays as numbers | The tables regenerate identically; CI passes |
+| **2. The flute in C++** (this one) | Jet, air column and radiation in `src/model/`, without synthkit | All 37 notes at pp, mf and ff match the references within limits set there; the sample rate is chosen; speed is measured natively and in the browser |
 | **3. First playable flute** | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander | It plays in the preview; every note stops. *Listening* |
 | **4. Slurs and legato** | Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
 | **5. Vibrato, bend, glide, tunings** | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4. A control for how far pitch follows loudness | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
@@ -139,6 +139,31 @@ written confirmation before a commercial release.
 - **C7 at ff** ends 4.5 dB away from the research's own figure, which was taken
   earlier in the note, probably while it was still building up. Of 107 notes, 105 agree within
   0.4 dB (C♯4 at pp is 1.5 dB off), and all within 0.2 cents.
+
+## Learned in PR 2
+
+- **The C++ flute is the research's.** Set going the same way, the air in the hole
+  follows the Python sample for sample for 0.3 s: 0.003 to 2 % apart. Whole notes at
+  a jet rate of 88.2 or 96 kHz: pitch within 0.7 cents (median; 1.5 at most), level 0.6 dB
+  (2.0), harmonics 0.6 dB rms (1.6). Attacks take as long as the research's (median), though
+  single notes differ a lot, as they do from one random start to the next.
+- **88.2 kHz is enough** (2 × the output's rate; 1 × at 96 kHz). Before the next item's
+  fix, the right note spoke in 540 of 555 trials, against 544 at 176.4 kHz. At 44.1 kHz it was 102 of
+  111 plain notes, so that is too low.
+- **Four notes failed far more often than the research's "549 of 555" shows,** because it
+  tried each case once. With 12 random starts, in Python as in C++: E5 at ff 6 of 12, A6 at pp 1 of 12.
+  D♯5 at ff and E6 were weak too. They now have their own lip settings, like seven other
+  notes (`STEADIER` in `tools/tables.py`): 551 of 555, and 1766 to 1771 of 1776 on other random starts. F5 at ff is the
+  weakest left (9 of 12 at 96 kHz). PR 7 should replace all eleven with one rule.
+- **Without breath noise a note starts from almost nothing,** so rounding decides when.
+  Tests of attacks need the noise on; sample-for-sample tests need a kick.
+- **Cost, one player at 48 kHz** (one cloud core): 38 to 51× real time natively, 28 to 50× in
+  WebAssembly under Node, 39 to 57× with SIMD. Low notes cost most. synthkit is not included. The
+  horn managed 25, 17 and 28.
+- **Notes end cleanly** with an 80 ms release: no burst of noise as on the horn. Seen in a spectrogram, not heard yet.
+- **C4 at ff starts with a sharp spike,** about twice the held level. For PR 7.
+- **The flute is quiet:** about 0.08 Pa at 1.5 m at its loudest, on the scale used to match the Iowa
+  recordings. PR 3 sets the output level.
 
 ## Listening log
 

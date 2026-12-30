@@ -12,6 +12,13 @@ to achieve, and what is already known. Update it in every PR.
 
 - `src/model/` is the flute: plain C++20, no synthkit, no allocation while
   playing. `src/Synth.cpp` connects it to the kit. One voice is one player.
+- In it: `Flute.h` has the signal path; `Player.h` what the player does; `Jet.h`
+  the oscillation, jet and air column together.
+- `tests/model_test.cpp` holds it to the research model. Where a later PR
+  improves on the research, change the limit or the reference on purpose and
+  say so, rather than loosening it.
+- Judge whether notes speak on many random starts, not one (docs/PLAN.md, PR 2).
+- `build/flute_play` plays the model alone: `flute_play out.wav "67:p 69:mf:.5 72:f:2"`.
 - `src/model/Tables.h` and `tests/reference/` are generated. Never edit them:
   change `tools/tables.py` and run it. It needs a checkout of
   10d6/instrument-research (private, so CI can't run it):
