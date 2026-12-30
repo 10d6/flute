@@ -5,8 +5,8 @@ hole of a computed Boehm flute. It is a synth built on
 [synthkit](https://github.com/10d6/synthkit), and runs in the browser and as a
 VST3 / AU plugin.
 
-**Status:** the flute itself works (`flute_play`), but the page still plays the starter
-oscillator. The first playable flute is PR 3 of [the plan](docs/PLAN.md).
+**Status:** playable, one tongued note at a time or several players at once, from
+C4 to C7. Slurs, vibrato and a room are still to come: see [the plan](docs/PLAN.md).
 
 ## Playing it
 
@@ -17,6 +17,11 @@ oscillator. The first playable flute is PR 3 of [the plan](docs/PLAN.md).
   and **plugin-linux** download (under *Checks → CI → Summary → Artifacts*).
   Unzip it and follow `INSTALL.md` inside. Tagging a version (`v0.2.0`)
   publishes them as a release.
+
+**Loudness** follows the Dynamics knob while a note sounds: the mod wheel (CC 1),
+a breath controller (CC 2) or an expression pedal (CC 11) moves it. Velocity adds
+to it, and sets how hard the note is tongued. With a breath controller, turn
+*Velocity* down in the *Playing* panel.
 
 ## Building
 

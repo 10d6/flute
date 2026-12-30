@@ -1,5 +1,7 @@
 #include "Flute.h"
 
+#include <atomic>
+
 namespace flute {
 
 static constexpr double kDistance = 1.5;    // m, where the sound is heard
@@ -28,6 +30,26 @@ Radiation::Radiation(double outputRate, double leastRate) : rate(outputRate) {
     filter[static_cast<std::size_t>(reach + n)] = static_cast<float>(tap);
     filter[static_cast<std::size_t>(reach - n)] = static_cast<float>(-tap);
   }
+}
+
+const Radiation& Radiation::at(double outputRate) {
+  struct Kept {
+    Radiation radiation;
+    Kept* next;
+  };
+  // A list that only grows. A lock would do, but the browser build has none.
+  struct List {
+    std::atomic<Kept*> first{nullptr};
+    ~List() {
+      for (Kept* k = first; k;) { Kept* next = k->next; delete k; k = next; }
+    }
+  };
+  static List list;
+  for (const Kept* k = list.first; k; k = k->next)
+    if (k->radiation.rate == outputRate) return k->radiation;
+  auto* kept = new Kept{Radiation(outputRate), list.first};
+  while (!list.first.compare_exchange_weak(kept->next, kept)) {}
+  return kept->radiation;
 }
 
 double Flute::HighPass::process(double x) {

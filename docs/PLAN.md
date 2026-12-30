@@ -8,10 +8,10 @@ listening.
 | PR | What | Done when |
 |---|---|---|
 | **1. Identity, tables, references** (done) | `synth.json`. `tools/tables.py` writes the 37 air columns, their radiation and the player's settings as C++ tables, and what the research model plays as numbers | The tables regenerate identically; CI passes |
-| **2. The flute in C++** (this one) | Jet, air column and radiation in `src/model/`, without synthkit | All 37 notes at pp, mf and ff match the references within limits set there; the sample rate is chosen; speed is measured natively and in the browser |
-| **3. First playable flute** | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander | It plays in the preview; every note stops. *Listening* |
+| **2. The flute in C++** (done) | Jet, air column and radiation in `src/model/`, without synthkit | All 37 notes at pp, mf and ff match the references within limits set there; the sample rate is chosen; speed is measured natively and in the browser |
+| **3. First playable flute** (this one) | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander. Tuning, from PR 5: every note in tune at mf, and a control for how far pitch follows loudness | It plays in the preview; every note stops. *Listening* |
 | **4. Slurs and legato** | Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
-| **5. Vibrato, bend, glide, tunings** | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4. A control for how far pitch follows loudness | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
+| **5. Vibrato, bend, glide, tunings** | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3; glide between fingerings | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
 | **6. Tone: the second harmonic** | A better jet law, then a refit of every setting, with a B foot and the low B. The least certain PR (below) | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
 | **7. Attacks, and one set of rules** | Faster starts on C4–D4, soft B6 and C7. Remove the switch between two tongued starts at G♯4/A4, and the seven notes with their own lip settings if possible | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
 | **8. Air and techniques** | Breath noise as a control, breathed attacks, flutter-tongue, overblown harmonics. Notes above C7 if they work | Each is playable and none breaks ordinary notes |
@@ -63,8 +63,7 @@ to instrument-research.
   So it is the synth's own, not the kit's LFO, though its depth can be modulated.
 - Start from one setting for all loudnesses (breath ±25 %, opening ±15 %, cover
   ±15 %), as the research suggests, starting about 0.35 s into a tongued note.
-- Real flutes go about 20 cents flat at pp. Offer a "pitch correction" amount
-  and choose its default by ear.
+- How far pitch should follow loudness is a control since PR 3; choose its default by ear.
 
 ### 6. Tone: the second harmonic
 - It is about 10 dB too weak on C4–B4 at mf. An 81-point search found no setting
@@ -118,7 +117,7 @@ Measured on 30 December 2026 with throwaway scripts on the Python model at
 - **No sustain pedal and no kit envelope:** the player's breath holds and shapes the note.
 - **The low B comes with PR 6.** It needs the longer B foot, which changes every
   low note a little, and PR 6 refits all the settings anyway.
-- **Pitch follows loudness** partly, by default; how much is chosen by ear in PR 5.
+- **Pitch follows loudness** partly, by default (half); how much is to be chosen by ear.
 - **The tables are public; recordings are not included.** No licence chosen yet.
 
 **Licence:** the Iowa recordings behind the settings have no formal licence. Get
@@ -164,6 +163,28 @@ written confirmation before a commercial release.
 - **C4 at ff starts with a sharp spike,** about twice the held level. For PR 7.
 - **The flute is quiet:** about 0.08 Pa at 1.5 m at its loudest, on the scale used to match the Iowa
   recordings. PR 3 sets the output level.
+
+## Learned in PR 3
+
+- **How real flute notes end** (113 Iowa notes): from −3 to −20 dB in 77 ms in the low octave
+  (112 at ff), 46 in the middle and 34 to 46 at the top (medians, mf and ff), sagging
+  22, 14 and 9 cents or so. At pp the player tapers over 0.2 to 0.5 s.
+- **The lips must close with the breath.** With the breath alone the model held on and then dropped out,
+  and sagged up to 50 cents when that was slowed down. With the jet narrowing too, a
+  release of 0.12 s fades in about 70, 55 and 41 ms and sags 4 to 11 cents. No burst of noise.
+- **Neighbouring notes were up to about 20 cents apart** in tuning: C♯5 is 29 sharp at mf. Now
+  every note is within 1.2 cents at any loudness with full correction.
+- **Expression doesn't break notes.** All 146 swells from pp to ff, fades back, and bends of
+  ±2 semitones *while sounding* kept their note.
+- **Tonguing** from none to hard keeps 97 % of notes right or better, over three loudnesses. Harder than that,
+  soft high notes start to miss, so the control stops there. Half level comes after 155 ms
+  breathed, 66 as the research tongues, about 50 hard (means over all notes).
+- **Still uneven in a chromatic scale** (PR 7): G♯6 and B6 are 4 to 7 dB quieter than their
+  neighbours, C4 to E♭4 take 100 to 170 ms to build up at mf, and D♯5 is slower than D5 and E5.
+- **Low notes are much quieter than high ones,** by about 16 dB from C4 to F6. That is the real flute's
+  balance; whether it plays well is for the ear.
+- **Browser speed** (Chromium, one cloud core): a phrase 19× real time, eight players at ff
+  5×. The horn managed 11 and 2.2. Eight at ff push the limiter by 4 dB. For PR 10.
 
 ## Listening log
 

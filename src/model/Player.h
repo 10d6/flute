@@ -56,6 +56,16 @@ inline Hold holdFor(const AirColumn& column, double loudness, double ratio = 1) 
   return h;
 }
 
+// The player's tuning: a ratio for `start` and `moveTo` that puts a note in tune.
+// steady: 1 = at every loudness; 0 = at mf only, and flat when soft and sharp
+// when loud, as a flute does by itself.
+inline double inTune(int midi, double loudness, double steady) {
+  const double* drift = kDrift[midi - kLowestNote];
+  const Between mix(loudness);
+  const double off = mix(drift[mix.row], drift[mix.row + 1]);
+  return std::exp2(-(drift[1] + steady * (off - drift[1])) / 1200);
+}
+
 // Small repeatable random numbers.
 class Random {
  public:
@@ -175,8 +185,11 @@ class Note {
     h.pressure *= std::max(0.0, 1 + wander * kWanderPressure * b);
     h.width = std::clamp(h.width * (1 + wander * kWanderWidth * l), 0.1, 1.0);
     if (stopping >= 0) {
-      h.pressure *= blowing() ? risen(1 - stopping / stopTime) : 0;
-      if (!blowing()) h.width = 0;   // no jet: nothing drives the air column
+      // The lips close as the breath falls. With the breath alone the note holds
+      // on, then drops out, and sags too far in pitch.
+      const double x = std::min(stopping / stopTime, 1.0);
+      h.pressure *= 1 - kBreathLost * x;
+      h.width *= 0.5 + 0.5 * std::cos(kPi * x);   // 0 at the end: nothing drives the air column
     }
 
     time += 1 / rate;
@@ -191,6 +204,7 @@ class Note {
 
  private:
   static constexpr double kWanderHz = 6;
+  static constexpr double kBreathLost = 0.85;   // by the end of a note, a fraction
   const AirColumn* air = nullptr;
   Hold now, goal;
   Tongue tongue{};    // pressure, distance and thickness as logarithms

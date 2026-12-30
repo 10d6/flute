@@ -7,7 +7,7 @@ endif()
 add_subdirectory(synthkit)
 include(CTest)
 
-synthkit_add_synth(flute SOURCES src/Synth.cpp)
+synthkit_add_synth(flute SOURCES src/Synth.cpp src/model/Flute.cpp src/model/Jet.cpp)
 
 # Tests of the model on its own (native only)
 if(NOT SYNTHKIT_WASM AND NOT SYNTHKIT_PLUGIN)

@@ -20,6 +20,8 @@ namespace flute {
 class Radiation {
  public:
   static constexpr double kLeastRate = 88000;   // of the jet: see docs/PLAN.md
+  // One for each output rate, kept for as long as the program runs. Allocates.
+  static const Radiation& at(double outputRate);
   explicit Radiation(double outputRate, double leastRate = kLeastRate);
   double outputRate() const { return rate; }
   int factor() const { return times; }          // the jet's rate over the output's

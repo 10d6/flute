@@ -51,7 +51,7 @@ to achieve, and what is already known. Update it in every PR.
 6. Escape hatches and custom state (API.md §4, §5a) are the way to do unusual
    things. A feature moves into the kit when a second synth needs it. The
    kit's key settings are features in `synth.json` (API.md §2): this synth
-   starts with transpose, scale and interval on and counter and echo off.
+   has transpose, scale and interval on and counter and echo off.
    Decide before the first release; turning one off afterwards breaks saved
    projects.
 7. **Porting a browser sketch?** Use the Web Audio blocks (`sk::wa`, API.md
@@ -81,14 +81,14 @@ npx playwright install --with-deps chromium`. synthkit's CLAUDE.md has more
 cmake -S . -B build -G Ninja && cmake --build build
 ./build/flute_render --check . --out build/renders
 ctest --test-dir build -R '^flute_' -E '_check$' --output-on-failure   # the model's own tests
-./build/flute_render tests/chord.json --out x.wav
+./build/flute_render tests/phrase.json --out x.wav
 ./build/flute_render --params
 python3 synthkit/tools/stress.py build/flute_render 300   # random playing: every note must stop (API.md §10; effects' mix at 0)
 
 # browser page (API.md §11)
 cmake -S . -B build-web -G Ninja -DCMAKE_TOOLCHAIN_FILE=synthkit/cmake/wasm32-wasi.cmake && cmake --build build-web
-node synthkit/web/test/browser-test.cjs build-web/web/flute.html build-web/test tests/chord.json
-node synthkit/web/test/bench-web.cjs build-web/web/flute.html tests/chord.json   # browser speed
+node synthkit/web/test/browser-test.cjs build-web/web/flute.html build-web/test tests/phrase.json
+node synthkit/web/test/bench-web.cjs build-web/web/flute.html tests/section.json   # browser speed
 
 # plugins (API.md §12)
 cmake -S . -B build-plugin -G Ninja -DSYNTHKIT_PLUGIN=ON -DSYNTHKIT_WEB_UI_DIR=$PWD/build-web/web && cmake --build build-plugin
