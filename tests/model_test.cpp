@@ -1,0 +1,283 @@
+// Holds the C++ flute to the research model (tests/reference/), and checks that
+// notes speak, end and stay finite. Where a later PR improves on the research,
+// change the limit or the reference on purpose and say so.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "../src/model/Flute.h"
+
+using namespace flute;
+
+static int failures = 0;
+static void check(bool ok, const std::string& what) {
+  if (!ok) { std::printf("FAIL  %s\n", what.c_str()); ++failures; }
+}
+
+static std::vector<std::vector<std::string>> table(const std::string& path) {
+  std::ifstream in(path);
+  std::vector<std::vector<std::string>> rows;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::stringstream s(line);
+    std::vector<std::string> row;
+    for (std::string cell; std::getline(s, cell, ',');) row.push_back(cell);
+    rows.push_back(row);
+  }
+  return rows;
+}
+
+static double loudnessOf(const std::string& s) { return s == "pp" ? 0 : s == "mf" ? 0.5 : 1; }
+static double median(std::vector<double> v) { std::sort(v.begin(), v.end()); return v.empty() ? 0 : v[v.size() / 2]; }
+
+// One frequency in a stretch of sound, through a Hann window.
+static std::complex<double> tone(const float* x, int n, double hz, double rate) {
+  std::complex<double> sum = 0, turn = 1;
+  const auto step = std::polar(1.0, -2 * kPi * hz / rate);
+  for (int i = 0; i < n; ++i, turn *= step) sum += static_cast<double>(x[i]) * (0.5 - 0.5 * std::cos(2 * kPi * i / n)) * turn;
+  return sum * 4.0 / static_cast<double>(n);
+}
+
+struct Heard { double hz = 0, level = 0; std::vector<double> h; bool right = false; };
+
+// Strengths of n / 2 evenly spaced frequencies; n is a power of two.
+static std::vector<double> spectrum(const float* x, int length, std::size_t n) {
+  std::vector<std::complex<double>> a(n);
+  for (std::size_t i = 0, j = 0; i < n; ++i) {
+    a[j] = i < static_cast<std::size_t>(length) ? x[i] * (0.5 - 0.5 * std::cos(2 * kPi * static_cast<double>(i) / length)) : 0;
+    std::size_t bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+  }
+  for (std::size_t len = 2; len <= n; len *= 2) {
+    const auto turn = std::polar(1.0, -2 * kPi / static_cast<double>(len));
+    for (std::size_t i = 0; i < n; i += len) {
+      std::complex<double> w = 1;
+      for (std::size_t k = i; k < i + len / 2; ++k, w *= turn) {
+        const auto u = a[k], v = a[k + len / 2] * w;
+        a[k] = u + v;
+        a[k + len / 2] = u - v;
+      }
+    }
+  }
+  std::vector<double> out(n / 2);
+  for (std::size_t i = 0; i < n / 2; ++i) out[i] = std::abs(a[i]) * 4 / length;
+  return out;
+}
+
+// Pitch near `expected`, level and harmonics of a held sound. The right note, as in
+// the research: the strongest frequency is one of its harmonics, and the note itself is there.
+static Heard hear(const float* x, int n, double expected, double rate) {
+  Heard out;
+  const std::size_t size = 1u << 17;
+  const auto s = spectrum(x, n, size);
+  const double df = rate / static_cast<double>(size);
+  const auto strongest = [&](double lo, double hi) {
+    return static_cast<std::size_t>(std::max_element(s.begin() + static_cast<long>(lo / df), s.begin() + static_cast<long>(hi / df)) - s.begin());
+  };
+  const std::size_t top = strongest(100, 6000), own = strongest(expected * 0.94, expected * 1.06);
+  out.hz = static_cast<double>(own) * df;
+  const double times = static_cast<double>(top) * df / expected;
+  out.right = std::abs(times - std::round(times)) < 0.06 && times > 0.9 && s[own] > 0.02 * s[top] && s[top] > 1e-3;
+  for (int k = 0; k < 6; ++k) {   // sharpen: how far the phase turns between two halves
+    const int half = n / 2;
+    const double turn = std::arg(tone(x + half, half, out.hz, rate) / tone(x, half, out.hz, rate) * std::polar(1.0, -2 * kPi * out.hz * half / rate));
+    out.hz += turn / (2 * kPi) * rate / half;
+  }
+  double sum = 0, most = 0;
+  for (int k = 1; k <= 12; ++k) {
+    const double a = k * out.hz < 0.45 * rate ? std::abs(tone(x, n, k * out.hz, rate)) : 0;
+    out.h.push_back(a);
+    sum += a * a / 2;
+    most = std::max(most, a);
+  }
+  out.level = 20 * std::log10(std::sqrt(sum) / 20e-6 + 1e-9);
+  for (auto& a : out.h) a = 20 * std::log10(a / most + 1e-9);
+  return out;
+}
+
+static std::vector<float> play(Flute& f, double rate, double seconds, int midi, double loudness, const Style& style, std::uint32_t seed = 1) {
+  std::vector<float> out(static_cast<std::size_t>(seconds * rate));
+  f.start(midi, loudness, 1, style, seed);
+  f.render(out.data(), static_cast<int>(out.size()));
+  return out;
+}
+static Heard steady(const std::vector<float>& x, double from, double rate, int midi) {
+  const int a = static_cast<int>(from * rate);
+  return hear(x.data() + a, static_cast<int>(0.48 * rate), nominalHz(midi), rate);
+}
+
+// The jet and the air column alone, sample for sample, at the research's rate.
+static void traces(const std::string& root) {
+  const auto rows = table(root + "/tests/reference/traces.csv");
+  for (std::size_t c = 1; c < rows[0].size(); ++c) {
+    int midi = 0;
+    char loud[4] = "";
+    std::sscanf(rows[0][c].c_str(), "v_%d_%3s", &midi, loud);
+    const AirColumn& column = kAirColumns[midi - kLowestNote];
+    const Hold hold = holdFor(column, loudnessOf(loud));
+    Jet jet;
+    jet.setRate(176400);
+    jet.start(column, hold, 1, 1);
+    jet.kick(0.1);
+    std::vector<double> v{0};
+    const std::size_t length = std::stoul(rows.back()[0]) + 1;
+    while (v.size() < length) {
+      double radiated[Jet::kStep], hole[Jet::kStep];
+      jet.run(hold, radiated, hole);
+      v.insert(v.end(), hole, hole + jet.stepSize());
+    }
+    double off = 0, all = 0;
+    for (std::size_t r = 1; r < rows.size(); ++r) {
+      const double want = std::stod(rows[r][c]), got = v[std::stoul(rows[r][0])];
+      off += (want - got) * (want - got);
+      all += want * want;
+    }
+    const double apart = std::sqrt(off / all);
+    std::printf("trace %d %s: %.4f %% apart\n", midi, loud, 100 * apart);
+    check(apart < 0.03, "the jet of note " + std::to_string(midi) + " follows the research");
+  }
+}
+
+// How long notes take to build up, with wander and noise: medians of three, as in the research.
+static void attacks(const std::string& root, double rate) {
+  const auto rows = table(root + "/tests/reference/notes.csv");
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  std::vector<double> ratios;
+  std::string far;
+  for (std::size_t r = 1; r < rows.size(); ++r) {
+    const int midi = std::stoi(rows[r][0]);
+    std::vector<double> rises;
+    for (std::uint32_t seed : {1u, 2u, 3u}) {
+      const auto x = play(f, rate, 0.95, midi, loudnessOf(rows[r][1]), {1, 1, 1}, seed + 10 * static_cast<std::uint32_t>(r));
+      const int w = static_cast<int>(0.01 * rate), n = static_cast<int>(x.size()) - w;
+      std::vector<double> level(static_cast<std::size_t>(n)), held;
+      double sum = 0;
+      for (int i = 0; i < w; ++i) sum += static_cast<double>(x[static_cast<std::size_t>(i)]) * x[static_cast<std::size_t>(i)];
+      for (int i = 0; i < n; ++i) {
+        level[static_cast<std::size_t>(i)] = std::sqrt(std::max(sum, 0.0) / w);
+        const double a = x[static_cast<std::size_t>(i)], b = x[static_cast<std::size_t>(i + w)];
+        sum += b * b - a * a;
+      }
+      for (int i = static_cast<int>(0.6 * rate); i < static_cast<int>(0.9 * rate); ++i) held.push_back(level[static_cast<std::size_t>(i)]);
+      const double full = median(held);
+      const auto reaches = [&](double part) { int i = 0; while (i < n && level[static_cast<std::size_t>(i)] < part * full) ++i; return i / rate * 1000; };
+      rises.push_back(reaches(0.9) - reaches(0.1));
+    }
+    const double ratio = median(rises) / std::stod(rows[r][5]);
+    ratios.push_back(ratio);
+    if (ratio > 1.7 || ratio < 0.6) far += " " + rows[r][0] + rows[r][1] + "x" + std::to_string(ratio).substr(0, 4);
+  }
+  std::printf("attacks: %.2f x the research's time (median); far off:%s\n", median(ratios), far.c_str());
+  check(median(ratios) > 0.85 && median(ratios) < 1.15, "attacks take as long as the research's");
+}
+
+static void notes(const std::string& root, double rate, double leastRate = Radiation::kLeastRate) {
+  const auto rows = table(root + "/tests/reference/notes.csv");
+  const Radiation radiation(rate, leastRate);
+  Flute f;
+  f.prepare(radiation);
+  std::vector<double> cents, level, tones;
+  std::string worst[3];
+  double most[3] = {};
+  for (std::size_t r = 1; r < rows.size(); ++r) {
+    const int midi = std::stoi(rows[r][0]);
+    const std::string name = rows[r][0] + " " + rows[r][1];
+    Style style;
+    style.noise = 1;     // some high notes need it to begin, as they do in the research
+    style.tongue = rows[r][2] == "tongued" ? 1 : 0;
+    Heard h;      // a start that misses may be tried again: `speaks` is what counts those
+    for (std::uint32_t seed = 1; seed <= 3 && !h.right; ++seed) h = steady(play(f, rate, 1.5, midi, loudnessOf(rows[r][1]), style, seed), 0.9, rate, midi);
+    check(h.right, "note " + name + " speaks");
+    if (!h.right) continue;
+    double sum = 0;
+    int n = 0;
+    for (int k = 0; k < 8; ++k) {
+      const double want = std::stod(rows[r][static_cast<std::size_t>(6 + k)]);
+      if ((k + 1) * h.hz > 5000 || want < -40) continue;
+      sum += std::pow(h.h[static_cast<std::size_t>(k)] - want, 2);
+      ++n;
+    }
+    const double d[3] = {std::abs(1200 * std::log2(h.hz / std::stod(rows[r][3]))), std::abs(h.level - std::stod(rows[r][4])), std::sqrt(sum / n)};
+    cents.push_back(d[0]);
+    level.push_back(d[1]);
+    tones.push_back(d[2]);
+    for (int k = 0; k < 3; ++k) if (d[k] > most[k]) { most[k] = d[k]; worst[k] = name; }
+  }
+  std::printf("%.0f Hz (jet at %.0f): %zu of %zu speak; pitch %.2f cents (worst %.2f, %s), level %.2f dB (%.2f, %s), harmonics %.2f dB rms (%.2f, %s)\n", rate,
+              rate * radiation.factor(), cents.size(), rows.size() - 1, median(cents), most[0], worst[0].c_str(), median(level), most[1], worst[1].c_str(), median(tones), most[2], worst[2].c_str());
+  check(most[0] < 3 && most[1] < 2.5 && most[2] < 2.5, "every note is close to the research");
+}
+
+// With everything random switched on, on several seeds: does the right note speak?
+static void speaks(double rate, double leastRate = Radiation::kLeastRate) {
+  const Radiation radiation(rate, leastRate);
+  Flute f;
+  f.prepare(radiation);
+  int right = 0, all = 0;
+  std::string wrong;
+  for (int midi = kLowestNote; midi <= kHighestNote; ++midi)
+    for (double loudness : {0.0, 0.25, 0.5, 0.75, 1.0})
+      for (double tongue : {0.5, 1.0, 1.5}) {
+        const auto x = play(f, rate, 1.1, midi, loudness, {tongue, 1, 1}, static_cast<std::uint32_t>(++all));
+        if (steady(x, 0.6, rate, midi).right) ++right;
+        else wrong += " " + std::to_string(midi) + "@" + std::to_string(loudness).substr(0, 4);
+      }
+  std::printf("jet at %.0f: %d of %d right with wander and noise; wrong:%s\n", rate * radiation.factor(), right, all, wrong.c_str());
+  check(right >= 545, "nearly every note speaks (the research: 549 of 555)");
+}
+
+static void ends(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  std::vector<float> x(static_cast<std::size_t>(rate));
+  for (int midi = kLowestNote; midi <= kHighestNote; midi += 3)
+    for (double loudness : {0.0, 1.0}) {
+      f.start(midi, loudness, 1, {1, 1, 1}, 7);
+      f.render(x.data(), static_cast<int>(0.5 * rate));
+      f.stop(0.08);
+      f.render(x.data(), static_cast<int>(rate));
+      check(!f.sounding(), "note " + std::to_string(midi) + " ends within a second");
+      bool finite = true;
+      for (float v : x) finite = finite && std::isfinite(v);
+      check(finite, "note " + std::to_string(midi) + " stays finite");
+    }
+}
+
+static void speed(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  for (int midi : {60, 72, 84, 96}) {
+    const auto t = std::chrono::steady_clock::now();
+    const auto x = play(f, rate, 5, midi, 0.5, {1, 1, 1});
+    std::printf("speed, note %d: %.0f x real time\n", midi, 5 / std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count());
+  }
+}
+
+int main(int argc, char** argv) {
+  const std::string root = argc > 1 ? argv[1] : ".";
+  traces(root);
+  for (double rate : {44100.0, 48000.0, 96000.0}) notes(root, rate);
+  speaks(48000);
+  attacks(root, 48000);
+  ends(48000);
+  speed(48000);
+  if (argc > 2) {   // the choice of rate, by hand
+    notes(root, 44100, 176400);
+    notes(root, 44100, 44100);
+    speaks(44100, 176400);
+  }
+  if (!failures) std::printf("OK\n");
+  return failures != 0;
+}

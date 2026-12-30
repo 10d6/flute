@@ -5,8 +5,8 @@ hole of a computed Boehm flute. It is a synth built on
 [synthkit](https://github.com/10d6/synthkit), and runs in the browser and as a
 VST3 / AU plugin.
 
-**Status:** not a flute yet. The page still plays the starter oscillator; the
-first playable flute is PR 3 of [the plan](docs/PLAN.md).
+**Status:** the flute itself works (`flute_play`), but the page still plays the starter
+oscillator. The first playable flute is PR 3 of [the plan](docs/PLAN.md).
 
 ## Playing it
 

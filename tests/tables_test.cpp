@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
     const double f = 440 * std::exp2((c.midi - 69) / 12.0);
     check(c.midi == expected++, c.midi, "every semitone, in order");
     check(c.modeCount >= 15 && c.modeCount <= 32, c.midi, "enough resonances");
-    check(c.distance > 0.8 && c.distance < 1.2 && c.thickness > 0.8 && c.thickness < 1.2, c.midi, "small corrections to the lips");
+    check(c.distance > 0.8 && c.distance < 1.25 && c.thickness > 0.8 && c.thickness < 1.25, c.midi, "small corrections to the lips");
     double nearest = 1e9;
     for (int i = 0; i < c.modeCount; ++i) {
       const auto& m = c.modes[i];

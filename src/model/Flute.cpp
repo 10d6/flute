@@ -1,0 +1,109 @@
+#include "Flute.h"
+
+namespace flute {
+
+static constexpr double kDistance = 1.5;    // m, where the sound is heard
+static constexpr double kRumbleHz = 80;
+
+Radiation::Radiation(double outputRate, double leastRate) : rate(outputRate) {
+  times = std::clamp(static_cast<int>(std::ceil(leastRate / outputRate - 1e-6)), 1, kMostTimes);
+  const double fast = rate * times;
+  const int reach = kReach * times;
+  filter.assign(static_cast<std::size_t>(2 * reach + 1), 0.f);
+  const double scale = kAirDensity * kHoleArea / (4 * kPi * kDistance);
+  // The response: 2 pi j f, less at the top, and nothing above half the output's rate.
+  const double top = rate / 2, fade = 0.84 * top;
+  const int points = 4000;
+  for (int n = 1; n <= reach; ++n) {
+    double sum = 0;
+    for (int i = 0; i < points; ++i) {
+      const double f = (i + 0.5) / points * top;
+      double gain = 2 * kPi * f / (1 + std::pow(f / 12000, 6));
+      if (f > fade) gain *= 0.5 + 0.5 * std::cos(kPi * (f - fade) / (top - fade));
+      sum += gain * std::sin(2 * kPi * f * n / fast);
+    }
+    const double x = kPi * n / (reach + 1), window = 0.42 + 0.5 * std::cos(x) + 0.08 * std::cos(2 * x);
+    const double tap = 2 / fast * sum * top / points * window * scale;
+    // `taps` runs from the oldest sample to the newest.
+    filter[static_cast<std::size_t>(reach + n)] = static_cast<float>(tap);
+    filter[static_cast<std::size_t>(reach - n)] = static_cast<float>(-tap);
+  }
+}
+
+double Flute::HighPass::process(double x) {
+  const double y = b0 * x + s1;
+  s1 = b1 * x - a1 * y + s2;
+  s2 = b2 * x - a2 * y;
+  return y;
+}
+
+void Flute::prepare(const Radiation& r) {
+  radiation = &r;
+  const double fast = r.outputRate() * r.factor();
+  jet.setRate(fast);
+  note.setRate(fast / jet.stepSize());
+  const double w = std::tan(kPi * kRumbleHz / r.outputRate()), n = 1 / (1 + std::sqrt(2.0) * w + w * w);
+  for (auto& h : rumble) h = {n, -2 * n, n, 2 * (w * w - 1) * n, (1 - std::sqrt(2.0) * w + w * w) * n, 0, 0};
+  alive = false;
+}
+
+void Flute::start(int midi, double loudness, double r, const Style& style, std::uint32_t seed) {
+  if (midi < kLowestNote || midi > kHighestNote) return;
+  const AirColumn& column = kAirColumns[midi - kLowestNote];
+  ratio = ratioGoal = r;
+  ratioSteps = 0;
+  note.start(column, loudness, r, style, seed);
+  jet.start(column, note.next(), r, seed ^ 0x5bd1e995u);
+  jet.setNoise(style.noise);
+  past.fill(0);
+  at = used = made = 0;
+  for (auto& h : rumble) h.s1 = h.s2 = 0;
+  alive = true;
+}
+
+void Flute::moveTo(double loudness, double r, double seconds) {
+  if (!alive) return;
+  note.moveTo(loudness, r, seconds);
+  ratioGoal = r;
+  ratioSteps = std::max(static_cast<int>(std::lround(seconds * jet.sampleRate() / jet.stepSize())), 1);
+}
+
+void Flute::render(float* out, int frames) {
+  const auto& taps = radiation->taps();
+  const int n = static_cast<int>(taps.size()), times = radiation->factor();
+  for (int i = 0; i < frames; ++i) {
+    if (!alive) {
+      out[i] = 0;
+      continue;
+    }
+    for (int k = 0; k < times; ++k) {
+      if (used == made) {
+        if (ratioSteps > 0) {
+          ratio += (ratioGoal - ratio) / ratioSteps--;
+          jet.setRatio(ratio);
+        }
+        jet.run(note.next(), source.data());
+        used = 0;
+        made = jet.stepSize();
+        // Rung out: 100 dB below a soft note. Ending here also keeps the
+        // numbers from getting so small that they slow the processor down.
+        if (!note.blowing() && jet.energy() < 1e-10) alive = false;
+      }
+      past[static_cast<std::size_t>(at)] = past[static_cast<std::size_t>(at + kHistory)] = static_cast<float>(source[static_cast<std::size_t>(used++)]);
+      at = at + 1 == kHistory ? 0 : at + 1;
+    }
+    const float* x = past.data() + at + kHistory - n;
+    float a = 0, b = 0, c = 0, d = 0;
+    int j = 0;
+    for (; j + 4 <= n; j += 4) {
+      a += taps[static_cast<std::size_t>(j)] * x[j];
+      b += taps[static_cast<std::size_t>(j + 1)] * x[j + 1];
+      c += taps[static_cast<std::size_t>(j + 2)] * x[j + 2];
+      d += taps[static_cast<std::size_t>(j + 3)] * x[j + 3];
+    }
+    for (; j < n; ++j) a += taps[static_cast<std::size_t>(j)] * x[j];
+    out[i] = static_cast<float>(rumble[1].process(rumble[0].process((a + b) + (c + d))));
+  }
+}
+
+}  // namespace flute
