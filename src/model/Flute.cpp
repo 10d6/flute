@@ -74,17 +74,43 @@ void Flute::start(int midi, double loudness, double r, const Style& style, std::
   const AirColumn& column = kAirColumns[midi - kLowestNote];
   ratio = ratioGoal = r;
   ratioSteps = 0;
+  fingering = midi;
+  waiting = 0;
   note.start(column, loudness, r, style, seed);
   jet.start(column, note.next(), r, seed ^ 0x5bd1e995u);
   jet.setNoise(style.noise);
+  jet.setNudge(nominalHz(midi) * r);
   past.fill(0);
   at = used = made = 0;
   for (auto& h : rumble) h.s1 = h.s2 = 0;
   alive = true;
 }
 
+void Flute::slurTo(int midi, double loudness, double r) {
+  if (!alive || midi < kLowestNote || midi > kHighestNote) return;
+  if (jet.changing()) {
+    waiting = midi;
+    waitingLoudness = loudness;
+    waitingRatio = r;
+    return;
+  }
+  const AirColumn& column = kAirColumns[midi - kLowestNote];
+  fingering = midi;
+  waiting = 0;
+  ratio = ratioGoal = r;
+  ratioSteps = 0;
+  note.slurTo(column, loudness, r);
+  jet.setNudge(nominalHz(midi) * r);
+  jet.change(column, r, kFingers);
+}
+
 void Flute::moveTo(double loudness, double r, double seconds) {
   if (!alive) return;
+  if (waiting) {
+    waitingLoudness = loudness;
+    waitingRatio = r;
+    return;
+  }
   note.moveTo(loudness, r, seconds);
   ratioGoal = r;
   ratioSteps = std::max(static_cast<int>(std::lround(seconds * jet.sampleRate() / jet.stepSize())), 1);
@@ -100,6 +126,7 @@ void Flute::render(float* out, int frames) {
     }
     for (int k = 0; k < times; ++k) {
       if (used == made) {
+        if (waiting && !jet.changing()) slurTo(waiting, waitingLoudness, waitingRatio);
         if (ratioSteps > 0) {
           ratio += (ratioGoal - ratio) / ratioSteps--;
           jet.setRatio(ratio);

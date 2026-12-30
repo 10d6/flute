@@ -1,6 +1,7 @@
 // What the player does: how to blow each note at a loudness, how a note is
 // started and stopped, and how steadily it is held. Follows
-// instrument-research's flute_play.py; its numbers are in Tables.h.
+// instrument-research's flute_play.py, but for how notes start (PR 4), slur and
+// end; the numbers are in Tables.h.
 #pragma once
 
 #include <algorithm>
@@ -23,6 +24,7 @@ struct Hold {
   double offset = 0.3;      // the jet's aim off the edge, in its half-widths
   double width = 0.8;       // the share of the hole's width it covers
   double cover = 0;         // how much more than usual the lips cover the hole
+  double nudge = 0;         // the jet swung at the note's own pitch, in its half-widths
 };
 
 // Between the three rows of a table for pp, mf and ff. loudness: 0 = pp, 0.5 = mf, 1 = ff.
@@ -115,6 +117,7 @@ struct Style {
   double tongue = 1;      // 0 breathed, 1 as the research starts notes
   double wander = 0;      // slow unsteadiness: 1 as measured on the Iowa flute
   double noise = 0;       // breath noise in the jet: 1 as in the research
+  const Tongue* shape = nullptr;   // instead of the tables' tongued start, for fitting
 };
 
 // Pressure while it rises: the jet's speed goes as its root, so this is the square
@@ -123,6 +126,17 @@ inline double risen(double x) {
   const double v = 0.5 - 0.5 * std::cos(kPi * std::clamp(x, 0.0, 1.0));
   return v * v;
 }
+
+// How the player gets from one note to another without the tongue. A leap is
+// helped along, by `leap` from 0 for a semitone to 1 for an octave or more: the
+// jet eases off while the fingers move, and swings at the new note's pitch.
+struct Slur {
+  double lips;                    // s for the lips to reach the new note
+  double ease, easeTime;          // how much narrower the jet gets, a fraction, and for how long, s
+  double nudge, nudgePeriods;     // as in Tongue
+  double least;                   // of that help, for the smallest step
+};
+inline constexpr Slur kSlur{0.015, 0.4, 0.012, 1.2, 20, 0.3};   // from a search over 42 slurs, most of them hard ones
 
 // One note in time. `next` gives the settings at each step of the control rate.
 class Note {
@@ -135,22 +149,22 @@ class Note {
     goal = now = holdFor(column, loudness, ratio);
     left = 0;
     time = 0;
-    stopping = -1;
+    stopping = sinceSlur = -1;
     wander = style.wander;
     random.seed(seed);
     breath.start(kWanderHz, rate, random);
     lips.start(kWanderHz, rate, random);
 
-    const double x = std::log2(nominalHz(column.midi) / 523.25);
-    const Between mix(loudness);
-    if (column.midi <= kLastLowTongue) {
-      const Tongue &a = kTongueLow[mix.row], &b = kTongueLow[mix.row + 1];
-      tongue = {mix(std::log1p(a.pressure), std::log1p(b.pressure)), mix(std::log(a.distance), std::log(b.distance)),
-                mix(std::log(a.thickness), std::log(b.thickness)), mix(a.held, b.held), mix(a.rise, b.rise)};
+    const auto logs = [](const Tongue& t) {
+      return Tongue{std::log1p(t.pressure), std::log(t.distance), std::log(t.thickness), t.held, t.rise, t.nudge, t.nudgePeriods};
+    };
+    if (style.shape) {
+      tongue = logs(*style.shape);
     } else {
-      const double more = std::clamp(1 + kTonguePerOctave * std::max(x, 0.0) + 2 * kTongueLoud * (loudness - 0.5), 0.0, 2.0);
-      const Tongue& t = kTongueHigh;
-      tongue = {more * std::log1p(t.pressure), more * std::log(t.distance), more * std::log(t.thickness), t.held, t.rise};
+      const Between mix(loudness);
+      const Tongue a = logs(kTongue[mix.row]), b = logs(kTongue[mix.row + 1]);
+      for (auto v : {&Tongue::pressure, &Tongue::distance, &Tongue::thickness, &Tongue::held, &Tongue::rise, &Tongue::nudge, &Tongue::nudgePeriods})
+        tongue.*v = mix(a.*v, b.*v);
     }
     amount = style.tongue;
   }
@@ -158,7 +172,16 @@ class Note {
   // A new loudness or pitch while it sounds, reached over `seconds`.
   void moveTo(double loudness, double ratio, double seconds) {
     goal = holdFor(*air, loudness, ratio);
-    left = std::max(static_cast<int>(std::lround(seconds * rate)), 1);
+    left = std::max({static_cast<int>(std::lround(seconds * rate)), left, 1});   // a slur's glide isn't cut short
+  }
+  // Another note without the tongue.
+  void slurTo(const AirColumn& column, double loudness, double ratio) {
+    const double apart = std::abs(column.midi - air->midi);
+    leap = kSlur.least + (1 - kSlur.least) * std::clamp((apart - 1) / 11, 0.0, 1.0);
+    sinceSlur = 0;
+    air = &column;
+    f = nominalHz(column.midi) * ratio;
+    moveTo(loudness, ratio, kSlur.lips);
   }
   void setWander(double w) { wander = w; }
 
@@ -177,6 +200,16 @@ class Note {
       h.pressure *= std::exp(tongue.pressure * off);
       h.distance *= std::exp(tongue.distance * off);
       h.thickness *= std::exp(tongue.thickness * off);
+    }
+    // A swing at the note's own pitch as the tongue lets go, so that the right
+    // resonance gets going before a higher one can take over.
+    const double swing = time * f / tongue.nudgePeriods;
+    h.nudge = tongue.nudgePeriods > 0 && swing < 1 ? amount * tongue.nudge * (0.5 - 0.5 * std::cos(2 * kPi * swing)) : 0;
+    if (sinceSlur >= 0) {
+      const double t = sinceSlur * f / kSlur.nudgePeriods, e = sinceSlur / kSlur.easeTime;
+      if (t < 1) h.nudge += leap * kSlur.nudge * (0.5 - 0.5 * std::cos(2 * kPi * t));
+      if (e < 1) h.width *= 1 - leap * kSlur.ease * (0.5 - 0.5 * std::cos(2 * kPi * e));
+      sinceSlur = t < 1 || e < 1 ? sinceSlur + 1 / rate : -1;
     }
     // Breathed, the pressure comes up in a straight line over 30 ms, as in the research.
     if (amount > 0) h.pressure *= risen(time * f / tongue.rise);
@@ -211,7 +244,7 @@ class Note {
   Random random;
   Drift breath, lips;
   int left = 0;
-  double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, amount = 1, wander = 0;
+  double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, leap = 0, amount = 1, wander = 0;
 };
 
 }  // namespace flute

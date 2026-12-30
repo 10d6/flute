@@ -146,39 +146,77 @@ static void traces(const std::string& root) {
   }
 }
 
-// How long notes take to build up, with wander and noise: medians of three, as in the research.
-static void attacks(const std::string& root, double rate) {
-  const auto rows = table(root + "/tests/reference/notes.csv");
+// How a note begins or a slur lands: when its level and its fundamental have
+// both arrived for good, and how far the start is louder than the note.
+struct Arrival { double settled = 0, over = -99; };   // ms, dB
+static Arrival arrival(const float* x, int length, double hz, double rate) {
+  const int hop = static_cast<int>(0.005 * rate), w = static_cast<int>(0.02 * rate), wide = std::max(w, static_cast<int>(4 * rate / hz)), n = (length - wide) / hop;
+  std::vector<double> level, own;
+  for (int i = 0; i < n; ++i) {
+    double sum = 0;
+    for (int k = 0; k < w; ++k) sum += static_cast<double>(x[i * hop + k]) * x[i * hop + k];
+    level.push_back(std::sqrt(sum / w));
+    own.push_back(std::abs(tone(x + i * hop, wide, hz, rate)));
+  }
+  const auto from = static_cast<std::ptrdiff_t>(0.72 * n);
+  const double held = median({level.begin() + from, level.end()}), heldOwn = median({own.begin() + from, own.end()});
+  Arrival a;
+  for (std::size_t i = 0; i < static_cast<std::size_t>(from); ++i) {
+    const double l = 20 * std::log10(level[i] / held + 1e-9), o = 20 * std::log10(own[i] / heldOwn + 1e-9);
+    a.over = std::max(a.over, l);
+    if (l < -6 || l > 4 || o < -7) a.settled = static_cast<double>(i + 1) * 5;
+  }
+  return a;
+}
+
+// Starts don't squeak, and come quickly, from soft to hard tonguing.
+static void starts(double rate) {
   const Radiation radiation(rate);
   Flute f;
   f.prepare(radiation);
-  std::vector<double> ratios;
-  std::string far;
-  for (std::size_t r = 1; r < rows.size(); ++r) {
-    const int midi = std::stoi(rows[r][0]);
-    std::vector<double> rises;
-    for (std::uint32_t seed : {1u, 2u, 3u}) {
-      const auto x = play(f, rate, 0.95, midi, loudnessOf(rows[r][1]), {1, 1, 1}, seed + 10 * static_cast<std::uint32_t>(r));
-      const int w = static_cast<int>(0.01 * rate), n = static_cast<int>(x.size()) - w;
-      std::vector<double> level(static_cast<std::size_t>(n)), held;
-      double sum = 0;
-      for (int i = 0; i < w; ++i) sum += static_cast<double>(x[static_cast<std::size_t>(i)]) * x[static_cast<std::size_t>(i)];
-      for (int i = 0; i < n; ++i) {
-        level[static_cast<std::size_t>(i)] = std::sqrt(std::max(sum, 0.0) / w);
-        const double a = x[static_cast<std::size_t>(i)], b = x[static_cast<std::size_t>(i + w)];
-        sum += b * b - a * a;
+  int squeaks = 0, late = 0, all = 0;
+  std::vector<double> settled;
+  std::string worst;
+  for (int midi = kLowestNote; midi <= kHighestNote; ++midi)
+    for (double loudness : {0.1, 0.5, 1.0})
+      for (double tongue : {0.5, 1.0, 1.6})
+        for (std::uint32_t seed = 0; seed < 3; ++seed) {
+          const auto x = play(f, rate, 0.7, midi, loudness, {tongue, 1, 1}, seed * 71 + static_cast<std::uint32_t>(midi));
+          const Arrival a = arrival(x.data(), static_cast<int>(x.size()), nominalHz(midi), rate);
+          ++all;
+          settled.push_back(a.settled);
+          if (a.over > 5) ++squeaks;
+          if (a.settled > 200) ++late;
+          if (a.over > 5 || a.settled > 200) worst += " " + std::to_string(midi);
+        }
+  std::printf("starts: %d squeak and %d of %d are late; there after %.0f ms (median):%s\n", squeaks, late, all, median(settled), worst.c_str());
+  check(squeaks <= 10 && late <= 20, "starts don't squeak or come late");
+}
+
+// Every slur up to an octave lands within 150 ms.
+static void slurs(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  int landed = 0, all = 0;
+  std::string missed;
+  std::vector<double> settled;
+  std::vector<float> x(static_cast<std::size_t>(0.6 * rate));
+  for (int from = kLowestNote; from <= kHighestNote; ++from)
+    for (int to = std::max(from - 12, kLowestNote); to <= std::min(from + 12, kHighestNote); ++to)
+      for (double loudness : {0.0, 0.5, 1.0}) {
+        if (to == from) continue;
+        play(f, rate, 0.3, from, loudness, {1, 1, 1}, static_cast<std::uint32_t>(from * 7 + to));
+        f.slurTo(to, loudness);
+        f.render(x.data(), static_cast<int>(x.size()));
+        const Arrival a = arrival(x.data(), static_cast<int>(x.size()), nominalHz(to), rate);
+        ++all;
+        settled.push_back(a.settled);
+        if (steady(x, 0.11, rate, to).right && a.settled <= 150) ++landed;
+        else missed += " " + std::to_string(from) + ">" + std::to_string(to);
       }
-      for (int i = static_cast<int>(0.6 * rate); i < static_cast<int>(0.9 * rate); ++i) held.push_back(level[static_cast<std::size_t>(i)]);
-      const double full = median(held);
-      const auto reaches = [&](double part) { int i = 0; while (i < n && level[static_cast<std::size_t>(i)] < part * full) ++i; return i / rate * 1000; };
-      rises.push_back(reaches(0.9) - reaches(0.1));
-    }
-    const double ratio = median(rises) / std::stod(rows[r][5]);
-    ratios.push_back(ratio);
-    if (ratio > 1.7 || ratio < 0.6) far += " " + rows[r][0] + rows[r][1] + "x" + std::to_string(ratio).substr(0, 4);
-  }
-  std::printf("attacks: %.2f x the research's time (median); far off:%s\n", median(ratios), far.c_str());
-  check(median(ratios) > 0.85 && median(ratios) < 1.15, "attacks take as long as the research's");
+  std::printf("slurs: %d of %d land, after %.0f ms (median); missed:%s\n", landed, all, median(settled), missed.c_str());
+  check(landed >= all * 0.98, "slurs land");
 }
 
 static void notes(const std::string& root, double rate, double leastRate = Radiation::kLeastRate) {
@@ -233,7 +271,7 @@ static void speaks(double rate, double leastRate = Radiation::kLeastRate) {
         else wrong += " " + std::to_string(midi) + "@" + std::to_string(loudness).substr(0, 4);
       }
   std::printf("jet at %.0f: %d of %d right with wander and noise; wrong:%s\n", rate * radiation.factor(), right, all, wrong.c_str());
-  check(right >= 545, "nearly every note speaks (the research: 549 of 555)");
+  check(right >= 550, "nearly every note speaks (the research: 549 of 555)");
 }
 
 // The player's tuning at loudnesses between the table's, and notes that swell and
@@ -314,7 +352,8 @@ int main(int argc, char** argv) {
   traces(root);
   for (double rate : {44100.0, 48000.0, 96000.0}) notes(root, rate);
   speaks(48000);
-  attacks(root, 48000);
+  starts(48000);
+  slurs(48000);
   tuning(48000);
   ends(48000);
   speed(48000);

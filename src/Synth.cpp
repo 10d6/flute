@@ -13,8 +13,9 @@ struct ConcertFlute;
 
 // One player. There is no kit envelope: the breath and the jet shape the note.
 //
-// Every note is tongued for now (slurs are PR 4 of docs/PLAN.md). A new note
-// starts on a flute of its own while the last one rings out, so nothing clicks.
+// A tongued note starts on a flute of its own while the last one rings out, so
+// nothing clicks. A slurred one goes on with the same flute: the fingers move
+// and the breath doesn't stop.
 struct Player : Voice {
   explicit Player(ConcertFlute& s) : synth(s) {}
 
@@ -32,8 +33,10 @@ struct Player : Voice {
   };
   std::array<Instrument, 3> instruments;
   int playing = -1;             // which one has the note
-  bool held = false, waiting = false;
+  bool held = false, waiting = false, slurred = false;
+  int target = 72;              // the key's note
   int note = 72;                // the fingering: the nearest semitone to the key's pitch
+  bool gliding = false;         // the fingers run through the notes on the way
   float velocity = 0;
   float sampleRate = 48000;
 };
@@ -67,13 +70,14 @@ void Player::prepare(const PrepareInfo& info) {
     i.gain = i.fade = 0;
   }
   playing = -1;
-  held = waiting = false;
+  held = waiting = slurred = gliding = false;
 }
 
 // The note begins in render(), where the parameters can be read.
 void Player::start(const NoteOn& n, const StartInfo& s) {
   note = static_cast<int>(std::lround(s.pitch));
   velocity = n.vel;
+  slurred = s.legato && playing >= 0 && instruments[static_cast<std::size_t>(playing)].flute.blowing();
   held = waiting = true;
 }
 
@@ -89,14 +93,30 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
   const float touch = velocity - 0.63f;   // 80 of 127 changes nothing
   const float knob = ctx.get(synth.dynamics) / 100, bend = 9 * touch * ctx.get(synth.velLoudness) / 100;
   const double loudness = std::pow(std::max(knob, 0.f), std::exp2(-bend));
+
+  // With glide the pitch is still on its way from the last note, and the
+  // fingers follow it, one semitone at a time.
+  const double pitch = 69 + 12 * std::log2(ctx.pitchHz() / 440);
+  if (waiting) {
+    target = note;
+    gliding = slurred && std::abs(pitch - target) > 0.6;
+    if (gliding) note = static_cast<int>(std::lround(pitch));
+  } else if (gliding && std::abs(pitch - note) > 0.6) {
+    note = static_cast<int>(std::lround(pitch));
+    waiting = slurred = true;
+    gliding = note != target;
+  }
   const bool playable = note >= flute::kLowestNote && note <= flute::kHighestNote;
 
   // Scales, A4, bend, vibrato: the tube a little shorter or longer than the
   // fingering's. And the player's own tuning.
   const double ratio = playable ? ctx.pitchHz() / flute::nominalHz(note) * flute::inTune(note, loudness, ctx.get(synth.steady) / 100) : 1;
 
-  if (waiting) {
-    waiting = false;
+  if (waiting && slurred && playable) {
+    waiting = slurred = false;
+    instruments[static_cast<std::size_t>(playing)].flute.slurTo(note, loudness, ratio);
+  } else if (waiting) {
+    waiting = slurred = false;
     if (playing >= 0) {   // the last note gives way
       auto& last = instruments[static_cast<std::size_t>(playing)];
       last.flute.stop(kHandOver);

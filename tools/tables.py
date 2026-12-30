@@ -27,9 +27,14 @@ SECONDS, STEADY = 1.4, (.9, .48)       # length of a reference note; where it is
 TRACES = (("C4", "ff"), ("G#4", "mf"), ("A4", "mf"), ("E5", "pp"), ("C6", "ff"), ("C7", "mf"))
 TRACE_STEP, TRACE_LENGTH = 97, .3      # every 97th sample at 176.4 kHz (prime, so it doesn't lock to a pitch), seconds
 KICK = .1                              # m/s in the first resonance, to start a trace: from nothing, rounding decides when a note begins
-# Lip distance and jet thickness, as factors, for four notes that often jumped to another resonance: loud E5 on half of
-# all starts, soft A6 on eleven of twelve (docs/PLAN.md, PR 2). Added to the seven notes the research corrects.
-STEADIER = {"D#5": (1.04, 1.1), "E5": (1.12, 1.22), "E6": (.94, 1), "A6": (.95, 1)}
+# Lip distance and jet thickness, as factors, for notes that often jumped to another resonance (docs/PLAN.md, PRs 2 and 4):
+# loud E5 on half of all starts, soft A6 on eleven of twelve. G#6, B6 and C7 replace the research's own corrections, which
+# also left the first two 4 to 7 dB too quiet. The research's other corrections stay.
+STEADIER = {"D#5": (1.04, 1.1), "E5": (1.12, 1.22), "E6": (.94, 1), "G#6": (.93, .95), "A6": (.95, 1), "B6": (.96, .85), "C7": (.96, .85)}
+# The tongued start, one rule for every note (tools/fit_starts.cpp). The research has two that meet at G#4; its low one squeaked, two
+# octaves too high, on nearly every hard start. Extra pressure, distance and thickness factors, periods held, periods of rise,
+# the nudge at the note's own pitch and its periods.
+STARTS = dict(pp=(-.010, 1.397, .881, 8, 18.5, .418, 24.6), mf=(.426, 1.394, 1.266, 8, 24.9, .485, 25), ff=(.355, 1.400, .922, 8, 25, .464, 25))
 STILL = dict(pressure=0, offset=0, width=0)
 
 
@@ -70,7 +75,7 @@ def play(P, n, s, dyn, start):
     J = P.J; N = int(SECONDS * J.FS); c = P.shape(n, s, N, wander=STILL)
     if start == "tongued": P.tongued(c, n, dyn=dyn)
     else: c["pm"] *= np.minimum(np.arange(N) / J.FS / .03, 1)
-    return J.blow(P.tube(n)[0], c["pm"], c["W"], c["h"], c["y0"], c["width"], np.zeros(N), c["cover"])
+    return J.blow(P.tube(n)[0], c["pm"], c["W"], c["h"], c["y0"], c["width"], J.jet_noise(N, .006 if start == "noisy" else 0, 1), c["cover"])
 
 
 def trace(P, n, s):
@@ -88,7 +93,7 @@ def note(job):
     rows, traces = [], {}
     for d, dyn in LOUD.items():
         s = P.at(D, dyn, n)
-        for start in ("tongued", "plain"):       # a few soft high notes jump from a tongued start without breath noise
+        for start in ("tongued", "plain", "noisy"):       # a few soft high notes need breath noise to begin; the held note hardly changes
             v = play(P, n, s, dyn, start); q = J.analyse(v, P.F0[n], HARMONICS, *STEADY, rad); r = q[1] / P.F0[n]
             if abs(r - round(r)) < .06 and r > .9 and q[2][0] > .03: break
         else: sys.exit(f"{n} at {d} doesn't sound")
@@ -114,7 +119,7 @@ def header(airs, rows, P, D, commit):
     for b in airs:
         if len(b["modes"]) > MAX_MODES: sys.exit("raise MAX_MODES")
         o += [f"  {{{b['midi']}, {', '.join(g(x) for x in P.NOTE.get(b['name'], (1, 1)))}, {len(b['modes'])}, {{   // {b['name']}"] + ["    " + row(m) + "," for m in b["modes"]] + ["  }},"]
-    T, V, W = P.TONGUE, D["vibrato"], D["wander"]
+    V, W = D["vibrato"], D["wander"]
     line = lambda v: "{" + ", ".join(row(x) for x in v) + "}"
     o += ["};", "", "// The jet.", f"inline constexpr double kAirDensity = {g(J.RHO)};        // kg/m3", f"inline constexpr double kHoleArea = {g(J.S_OPEN)};    // m2, what the lips leave open",
           f"inline constexpr double kWaveSpeed = {g(J.CP)};          // of a bend travelling along the jet, as a fraction of the jet's speed",
@@ -132,9 +137,9 @@ def header(airs, rows, P, D, commit):
     o += ["  {" + ", ".join("%.1f" % P.B.cents(hz[b["midi"], d], P.F0[b["name"]]) for d in LOUD) + f"}},  // {b['name']}" for b in airs]
     o += ["};", "", "// A tongued start: extra pressure (a fraction), and factors on distance and thickness, held for some periods of the",
           "// note and then eased away, while the pressure rises over other periods.",
-          "struct Tongue { double pressure, distance, thickness, held, rise; };", "inline constexpr int kLastLowTongue = 68;   // G#4: kTongueLow up to here, kTongueHigh above",
-          "inline constexpr Tongue kTongueLow[3] = {"] + ["  " + row(T[d]) + f",  // {d}" for d in LOUD]
-    o += ["};", f"inline constexpr Tongue kTongueHigh = {row(T['high'])};", f"inline constexpr double kTonguePerOctave = {g(T['above_c5'])}, kTongueLoud = {g(T['loud'])};   // more of kTongueHigh on high notes, less when loud", "",
+          "// The jet is also swung at the note's own pitch, by `nudge` half-widths, over `nudgePeriods`.", "struct Tongue { double pressure, distance, thickness, held, rise, nudge, nudgePeriods; };",
+          "inline constexpr Tongue kTongue[3] = {"] + ["  " + row(STARTS[d]) + f",  // {d}" for d in LOUD]
+    o += ["};", "",
           "// Vibrato's swing at full depth: pressure and width as fractions, and cover, which falls as the pressure rises.",
           "struct Swing { double pressure, width, cover; };", "inline constexpr Swing kVibrato[3] = {"] + ["  " + row(V[d]) + f",  // {d}" for d in LOUD]
     o += ["};", "", "// Slow random movement (0.7 to 6 Hz) of a held note, rms, as fractions.", f"inline constexpr double kWanderPressure = {g(W['pressure'])}, kWanderWidth = {g(W['width'])};", "", "}  // namespace flute", ""]

@@ -45,7 +45,10 @@ class Flute {
   // From silence. midi, the fingering: kLowestNote to kHighestNote. loudness: 0 pp, 0.5 mf,
   // 1 ff. ratio: how far the pitch is from that note in equal temperament at A = 440.
   void start(int midi, double loudness, double ratio = 1, const Style& style = {}, std::uint32_t seed = 1);
-  // While it sounds: reached over `seconds`.
+  // While it sounds: the fingers go to another note and the jet blows on.
+  void slurTo(int midi, double loudness, double ratio = 1);
+  static constexpr double kFingers = 0.012;   // s, as in the research
+  // While it sounds: reached over `seconds`. During a slur the lips finish that first.
   void moveTo(double loudness, double ratio, double seconds);
   void setUnsteadiness(double wander, double noise) { note.setWander(wander); jet.setNoise(noise); }
   void stop(double seconds) { note.stop(seconds); }
@@ -63,6 +66,8 @@ class Flute {
   Jet jet;
   double ratio = 1;
   int ratioSteps = 0;
+  int fingering = 0, waiting = 0;               // waiting: a note to slur to once the fingers are free
+  double waitingLoudness = 0, waitingRatio = 1;
   double ratioGoal = 1;
   bool alive = false;
   std::array<double, Jet::kStep> source{};      // the jet's last step, and how much of it is used

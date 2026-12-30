@@ -9,22 +9,49 @@ void Jet::setRate(double r) {
 }
 
 void Jet::start(const AirColumn& column, const Hold& hold, double r, std::uint32_t seed) {
+  on = 0;
+  fade = 1;
+  columns[0].begin(column, r);
+  past.fill(0);
+  puffs.fill(0);
+  puffAt = 0;
+  puffSum = nudgePhase = velocity = pushed = lastArrived = 0;
+  now = 0;
+  lastCentre = -1;
+  first = true;
+  random.seed(seed);
+  tune(columns[0], hold.cover);
+  shapeKernel(hold);
+  drive = driveFor(hold);
+}
+
+void Jet::Column::begin(const AirColumn& column, double r) {
   air = &column;
   ratio = r;
   slots = (column.modeCount + kLanes - 1) / kLanes * kLanes;
   for (Bank* b : {&xx, &xz, &xp, &zx, &zz, &zp, &x, &z, &outX, &outZ}) b->fill(0);
-  past.fill(0);
-  puffs.fill(0);
-  puffAt = 0;
-  puffSum = velocity = pushed = lastArrived = 0;
-  now = 0;
-  lastCentre = -1;
-  first = true;
   tunedCover = 1e9;
-  random.seed(seed);
-  tune(hold.cover);
-  shapeKernel(hold);
-  drive = driveFor(hold);
+}
+
+void Jet::change(const AirColumn& column, double r, double seconds) {
+  on = 1 - on;
+  columns[on].begin(column, r);
+  fade = 0;
+  fadeStep = 1 / std::max(seconds * rate, 1.0);
+}
+
+Jet::Column::Sound Jet::Column::step(double p) {
+  double v[kLanes] = {}, r[kLanes] = {};
+  for (int m = 0; m < slots; m += kLanes)
+    for (int l = 0; l < kLanes; ++l) {
+      const auto k = static_cast<std::size_t>(m + l);
+      const double newX = xx[k] * x[k] + xz[k] * z[k] + xp[k] * p;
+      z[k] = zx[k] * x[k] + zz[k] * z[k] + zp[k] * p;
+      x[k] = newX;
+      v[l] += newX;
+      r[l] += outX[k] * newX + outZ[k] * z[k];
+    }
+  return {v[0] + v[1] + v[2] + v[3], r[0] + r[1] + r[2] + r[3]};
 }
 
 Jet::Drive Jet::driveFor(const Hold& h) const {
@@ -32,33 +59,33 @@ Jet::Drive Jet::driveFor(const Hold& h) const {
   Drive d;
   d.delay = h.distance / (kWaveSpeed * speed) * rate;
   d.bend = h.thickness / speed * std::exp(kGrowth * h.distance / h.thickness) / b;
-  d.edge = 4 / kPi * std::sqrt(2 * h.thickness * h.distance);
-  d.push = h.width * kAirDensity * d.edge * b * speed / h.distance * rate;
+  const double edge = 4 / kPi * std::sqrt(2 * h.thickness * h.distance);
+  d.push = h.width * kAirDensity * edge * b * speed / h.distance * rate;
   d.aim = h.offset;
-  d.shake = kBreathNoise / kJetHalfWidth;
+  d.nudge = h.nudge;
   return d;
 }
 
 // The lips' cover and the tuning move the resonances.
-void Jet::tune(double cover) {
-  if (cover == tunedCover && ratio == tunedRatio) return;
-  tunedCover = cover;
-  tunedRatio = ratio;
+void Jet::tune(Column& c, double cover) {
+  if (cover == c.tunedCover && c.ratio == c.tunedRatio) return;
+  c.tunedCover = cover;
+  c.tunedRatio = c.ratio;
   const double dt = 1 / rate;
-  for (int m = 0; m < air->modeCount; ++m) {
-    const auto& mode = air->modes[m];
+  for (int m = 0; m < c.air->modeCount; ++m) {
+    const auto& mode = c.air->modes[m];
     const auto k = static_cast<std::size_t>(m);
-    const double w = 2 * kPi * mode.hz * ratio * std::exp2(mode.bend * cover / 1200), g = w / (2 * mode.q), wd = std::sqrt(w * w - g * g);
-    const double e = std::exp(-g * dt), c = std::cos(wd * dt), s = std::sin(wd * dt);
+    const double w = 2 * kPi * mode.hz * c.ratio * std::exp2(mode.bend * cover / 1200), g = w / (2 * mode.q), wd = std::sqrt(w * w - g * g);
+    const double e = std::exp(-g * dt), cs = std::cos(wd * dt), sn = std::sin(wd * dt);
     // z is kept times w, so that both states are velocities of the same size.
-    xx[k] = e * (c - g / wd * s);
-    xz[k] = -e * w / wd * s;
-    xp[k] = mode.strength * e * s / wd;
-    zx[k] = e * w / wd * s;
-    zz[k] = e * (c + g / wd * s);
-    zp[k] = mode.strength / w * (1 - zz[k]);
-    outX[k] = mode.fromVelocity;
-    outZ[k] = mode.fromDisplacement;
+    c.xx[k] = e * (cs - g / wd * sn);
+    c.xz[k] = -e * w / wd * sn;
+    c.xp[k] = mode.strength * e * sn / wd;
+    c.zx[k] = e * w / wd * sn;
+    c.zz[k] = e * (cs + g / wd * sn);
+    c.zp[k] = mode.strength / w * (1 - c.zz[k]);
+    c.outX[k] = mode.fromVelocity;
+    c.outZ[k] = mode.fromDisplacement;
   }
 }
 
@@ -106,13 +133,15 @@ double Jet::arriving(std::int64_t centre) const {
 }
 
 void Jet::run(const Hold& to, double* radiated, double* hole) {
-  tune(to.cover);
+  tune(columns[on], to.cover);
+  if (changing()) tune(columns[1 - on], to.cover);
   shapeKernel(to);
   const Drive goal = driveFor(to);
   const double part = 1.0 / step;
-  const Drive slope{(goal.delay - drive.delay) * part, (goal.bend - drive.bend) * part, (goal.edge - drive.edge) * part,
-                    (goal.push - drive.push) * part, (goal.aim - drive.aim) * part, 0};
-  const double loss = 0.5 * kAirDensity / (kVortexLoss * kVortexLoss), puffScale = drive.shake * noise / std::sqrt(static_cast<double>(puffCount));
+  const Drive slope{(goal.delay - drive.delay) * part, (goal.bend - drive.bend) * part, (goal.push - drive.push) * part,
+                    (goal.aim - drive.aim) * part, (goal.nudge - drive.nudge) * part};
+  const bool nudged = goal.nudge != 0 || drive.nudge != 0;
+  const double loss = 0.5 * kAirDensity / (kVortexLoss * kVortexLoss), puffScale = kBreathNoise / kJetHalfWidth * noise / std::sqrt(static_cast<double>(puffCount));
 
   for (int i = 0; i < step; ++i) {
     drive.delay += slope.delay;
@@ -139,24 +168,29 @@ void Jet::run(const Hold& to, double* radiated, double* hole) {
       bent += puffScale * puffSum;
     }
 
+    if (nudged) {
+      drive.nudge += slope.nudge;
+      nudgePhase += nudgeStep;
+      bent += drive.nudge * std::sin(nudgePhase);
+    }
+
     const double push = drive.push * std::tanh(bent - drive.aim);
     double p = first ? 0 : push - pushed;
     first = false;
     pushed = push;
     p -= loss * velocity * std::abs(velocity);
 
-    double v[kLanes] = {}, r[kLanes] = {};
-    for (int m = 0; m < slots; m += kLanes)
-      for (int l = 0; l < kLanes; ++l) {
-        const auto k = static_cast<std::size_t>(m + l);
-        const double newX = xx[k] * x[k] + xz[k] * z[k] + xp[k] * p;
-        z[k] = zx[k] * x[k] + zz[k] * z[k] + zp[k] * p;
-        x[k] = newX;
-        v[l] += newX;
-        r[l] += outX[k] * newX + outZ[k] * z[k];
-      }
-    velocity = v[0] + v[1] + v[2] + v[3];
-    radiated[i] = r[0] + r[1] + r[2] + r[3];
+    Column::Sound sound = columns[on].step(p);
+    if (fade < 1) {
+      // Both are driven by the same pressure while one takes over from the other.
+      const Column::Sound last = columns[1 - on].step(p);
+      const double part = 0.5 - 0.5 * std::cos(kPi * fade);
+      sound.hole = last.hole + (sound.hole - last.hole) * part;
+      sound.radiated = last.radiated + (sound.radiated - last.radiated) * part;
+      fade = std::min(fade + fadeStep, 1.0);
+    }
+    velocity = sound.hole;
+    radiated[i] = sound.radiated;
     if (hole) hole[i] = velocity;
     ++now;
     const auto at = static_cast<std::size_t>(now & (kMost - 1));
@@ -167,7 +201,9 @@ void Jet::run(const Hold& to, double* radiated, double* hole) {
 
 double Jet::energy() const {
   double sum = 0;
-  for (std::size_t k = 0; k < static_cast<std::size_t>(slots); ++k) sum += x[k] * x[k] + z[k] * z[k];
+  for (const Column& c : columns)
+    if (&c == &columns[on] || changing())
+      for (std::size_t k = 0; k < static_cast<std::size_t>(c.slots); ++k) sum += c.x[k] * c.x[k] + c.z[k] * c.z[k];
   return sum;
 }
 

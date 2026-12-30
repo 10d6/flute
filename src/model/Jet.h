@@ -28,9 +28,15 @@ class Jet {
   void start(const AirColumn& column, const Hold& hold, double ratio, std::uint32_t seed);
   // Sets the first resonance going, m/s. For tests: with no breath noise, a note
   // starts from almost nothing, and rounding decides when.
-  void kick(double v) { x[0] = v; }
-  void setRatio(double r) { ratio = r; }
+  void kick(double v) { columns[on].x[0] = v; }
+  void setRatio(double r) { columns[on].ratio = r; }
+  // The fingers move: this air column takes over from the one sounding, over
+  // `seconds`, while the jet blows on. It starts at rest. During a change
+  // another has to wait: see `changing`.
+  void change(const AirColumn& column, double ratio, double seconds);
+  bool changing() const { return fade < 1; }
   void setNoise(double n) { noise = n; }
+  void setNudge(double hz) { nudgeStep = 2 * kPi * hz / rate; }   // the note, for Hold::nudge
 
   // One step, ending with these settings. `radiated` gets stepSize() samples:
   // the sound's source, as a velocity at the hole (m/s). `hole`, if given, the velocity there.
@@ -44,21 +50,33 @@ class Jet {
   static constexpr int kLanes = 4, kSlots = (kMaxModes + kLanes - 1) / kLanes * kLanes;
 
   // What a sample needs from the settings.
-  struct Drive { double delay = 0, bend = 0, edge = 0, push = 0, aim = 0, shake = 0; };
+  struct Drive { double delay = 0, bend = 0, push = 0, aim = 0, nudge = 0; };
   Drive driveFor(const Hold& h) const;
-  void tune(double cover);
+  struct Column;
+  void tune(Column& c, double cover);
   void shapeKernel(const Hold& h);
   double arriving(std::int64_t centre) const;
 
-  double rate = 176400, ratio = 1, noise = 0;
+  double rate = 176400, noise = 0, nudgeStep = 0;
   int step = kStep;
-  const AirColumn* air = nullptr;
-  int slots = 0;
 
-  // Each resonance moves one sample at a time exactly, for a pressure held over the sample.
+  // An air column. Each resonance moves one sample at a time exactly, for a
+  // pressure held over the sample.
   using Bank = std::array<double, kSlots>;
-  alignas(16) Bank xx{}, xz{}, xp{}, zx{}, zz{}, zp{}, x{}, z{}, outX{}, outZ{};
-  double tunedCover = 1e9, tunedRatio = 0;
+  struct Column {
+    void begin(const AirColumn& column, double ratio);
+    struct Sound { double hole, radiated; };
+    Sound step(double pressure);
+    alignas(16) Bank xx{}, xz{}, xp{}, zx{}, zz{}, zp{}, x{}, z{}, outX{}, outZ{};
+    const AirColumn* air = nullptr;
+    int slots = 0;
+    double ratio = 1, tunedCover = 1e9, tunedRatio = 0;
+  };
+  // The one sounding, and the one before it. Each radiates its own vibration
+  // through its own holes; feeding one with the other's gives spikes.
+  Column columns[2];
+  int on = 0;
+  double fade = 1, fadeStep = 0;          // how far the one sounding has taken over
 
   std::array<float, 2 * kMost> past{};    // the hole's velocity, twice over so that it is always contiguous
   std::int64_t now = 0;                           // samples since the start
@@ -68,7 +86,7 @@ class Jet {
   double lastArrived = 0;
 
   Drive drive;
-  double velocity = 0, pushed = 0;
+  double velocity = 0, pushed = 0, nudgePhase = 0;
   bool first = true;
   Random random;
   std::array<double, 16> puffs{};         // breath noise: a running mean of white noise
