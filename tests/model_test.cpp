@@ -236,6 +236,50 @@ static void speaks(double rate, double leastRate = Radiation::kLeastRate) {
   check(right >= 545, "nearly every note speaks (the research: 549 of 555)");
 }
 
+// The player's tuning at loudnesses between the table's, and notes that swell and
+// bend while they sound.
+static void tuning(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  std::vector<double> off;
+  int held = 0, moves = 0;
+  std::string lost;
+  std::vector<float> x(static_cast<std::size_t>(rate));
+  for (int midi = kLowestNote; midi <= kHighestNote; ++midi) {
+    for (double loudness : {0.0, 0.25, 0.5, 0.75, 1.0})
+      for (std::uint32_t seed = 1; seed <= 3; ++seed) {
+        f.start(midi, loudness, inTune(midi, loudness, 1), {1, 0, 1}, seed);
+        f.render(x.data(), static_cast<int>(rate));
+        const Heard h = steady(x, 0.5, rate, midi);
+        if (!h.right) continue;
+        off.push_back(std::abs(1200 * std::log2(h.hz / nominalHz(midi))));
+        break;
+      }
+    // pp to ff, ff to pp, and up and down two semitones, over half a second.
+    const double moved[4][3] = {{0, 1, 0}, {1, 0, 0}, {0.5, 0.5, 2}, {0.5, 0.5, -2}};
+    for (const auto& m : moved) {
+      f.start(midi, m[0], inTune(midi, m[0], 1), {1, 1, 1}, 5);
+      f.render(x.data(), static_cast<int>(0.6 * rate));
+      if (!steady(x, 0.1, rate, midi).right) continue;   // it missed at the start: `speaks` counts those
+      const int blocks = 200, frames = static_cast<int>(0.5 * rate / blocks);
+      for (int b = 1; b <= blocks; ++b) {
+        const double t = static_cast<double>(b) / blocks, loudness = m[0] + (m[1] - m[0]) * t;
+        f.moveTo(loudness, inTune(midi, loudness, 1) * std::exp2(m[2] * t / 12), frames / rate);
+        f.render(x.data(), frames);
+      }
+      f.render(x.data(), static_cast<int>(0.8 * rate));
+      const Heard h = hear(x.data() + static_cast<int>(0.2 * rate), static_cast<int>(0.48 * rate), nominalHz(midi) * std::exp2(m[2] / 12), rate);
+      ++moves;
+      if (h.right && std::abs(1200 * std::log2(h.hz / nominalHz(midi)) - 100 * m[2]) < 30) ++held;
+      else lost += " " + std::to_string(midi) + (m[2] > 0 ? "up" : m[2] < 0 ? "down" : m[1] > 0 ? "swell" : "fade");
+    }
+  }
+  std::printf("tuning: %.1f cents off (median), %.1f at most; %d of %d held through swells and bends; lost:%s\n", median(off), *std::max_element(off.begin(), off.end()), held, moves, lost.c_str());
+  check(*std::max_element(off.begin(), off.end()) < 8, "notes are in tune at every loudness");
+  check(held >= moves - 5, "notes hold through swells and bends");
+}
+
 static void ends(double rate) {
   const Radiation radiation(rate);
   Flute f;
@@ -271,6 +315,7 @@ int main(int argc, char** argv) {
   for (double rate : {44100.0, 48000.0, 96000.0}) notes(root, rate);
   speaks(48000);
   attacks(root, 48000);
+  tuning(48000);
   ends(48000);
   speed(48000);
   if (argc > 2) {   // the choice of rate, by hand
