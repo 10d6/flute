@@ -12,6 +12,11 @@
       { "param": "steady", "label": "Tuning", "info": "A flute goes flat when soft and sharp when loud. At 100% the player corrects all of it, at 0% none. Every note is in tune at mf either way." },
       { "param": "wander", "info": "Slow unsteadiness of the breath and lips. 100% is what was measured on a real flute, 0 is a machine." }
     ] },
+    { "title": "Vibrato", "controls": [
+      { "param": "vibrato.depth", "label": "Depth", "size": "large", "info": "Breath and lips swing together, so loudness and tone pulse along with the pitch. 100% is as deep as was measured on a real flute. Louder notes swing wider." },
+      { "param": "vibrato.rate", "label": "Rate", "info": "Swings a second. The flute measured has 4.7." },
+      { "param": "vibrato.delay", "label": "Delay", "info": "How long after the tongue it begins. It goes on through slurs, and grows over a third of a second." }
+    ] },
     { "kit": "voices" },
     { "kit": "lfo1", "title": "LFO" },
     { "kit": "modMatrix", "wide": true }

@@ -1,0 +1,12 @@
+{
+  "patch": "init",
+  "params": { "vibrato.depth": 100 },
+  "length": 5,
+  "events": [
+    {"t": 0, "on": 69, "vel": 80},
+    {"t": 2, "off": 69},
+    {"t": 2.3, "on": 76, "vel": 110},
+    {"t": 4.3, "off": 76}
+  ],
+  "expect": { "soundBy": 0.1, "silentAfter": 4.8, "peakBelow": -3, "levelAt": [ { "t": 1.5, "above": -34 }, { "t": 3.8, "above": -34 } ] }
+}

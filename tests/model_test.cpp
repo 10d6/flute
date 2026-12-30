@@ -318,6 +318,56 @@ static void tuning(double rate) {
   check(held >= moves - 5, "notes hold through swells and bends");
 }
 
+// Vibrato: how far the pitch swings at pp, mf and ff in the middle octave,
+// against the Iowa player's 7, 15 and 21 cents (medians). And even at its
+// deepest, soon after the tongue, no note is lost.
+static void vibrato(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  std::vector<float> x(static_cast<std::size_t>(2.4 * rate));
+  const double iowa[3] = {7.2, 15.4, 21.1};
+  for (int d = 0; d < 3; ++d) {
+    std::vector<double> swings;
+    for (int midi = 72; midi <= 83; ++midi) {
+      Style style{1, 1, 1};
+      style.vibrato = {1, 4.8, 0.1};
+      f.start(midi, d / 2.0, inTune(midi, d / 2.0, 1), style, static_cast<std::uint32_t>(midi));
+      f.render(x.data(), static_cast<int>(x.size()));
+      std::vector<double> hz;   // the phase of the fundamental, every 5 ms
+      const int hop = static_cast<int>(0.005 * rate), wide = static_cast<int>(0.03 * rate);
+      double last = 0;
+      for (int at = static_cast<int>(0.8 * rate); at + wide < static_cast<int>(x.size()); at += hop) {
+        const double phase = std::arg(tone(x.data() + at, wide, nominalHz(midi), rate));
+        if (!hz.empty() || last != 0) hz.push_back(std::remainder(phase + 2 * kPi * nominalHz(midi) * hop / rate - last, 2 * kPi));
+        last = phase;
+      }
+      // Turned this way, a note in tune advances by the same angle each hop.
+      const double usual = median(hz);
+      double sum = 0;
+      for (double a : hz) sum += std::pow(1200 * std::log2(1 + (a - usual) / (2 * kPi) * rate / hop / nominalHz(midi)), 2);
+      swings.push_back(std::sqrt(2 * sum / static_cast<double>(hz.size())));
+    }
+    std::printf("vibrato %s: +-%.1f cents (Iowa %.1f)\n", d == 0 ? "pp" : d == 1 ? "mf" : "ff", median(swings), iowa[d]);
+    check(median(swings) > 0.7 * iowa[d] && median(swings) < 1.35 * iowa[d], "vibrato is as deep as the player's");
+  }
+  int kept = 0, all = 0;
+  std::string lost;
+  for (int midi = kLowestNote; midi <= kHighestNote; ++midi)
+    for (double loudness : {0.0, 0.5, 1.0})
+      for (double hz : {3.0, 8.0}) {
+        Style style{1, 1, 1};
+        style.vibrato = {1.5, hz, 0};
+        f.start(midi, loudness, 1, style, static_cast<std::uint32_t>(midi + 7 * hz));
+        f.render(x.data(), static_cast<int>(x.size()));
+        ++all;
+        if (steady(x, 0.8, rate, midi).right && steady(x, 1.8, rate, midi).right) ++kept;
+        else lost += " " + std::to_string(midi) + "@" + std::to_string(loudness).substr(0, 3);
+      }
+  std::printf("deepest vibrato: %d of %d kept their note; lost:%s\n", kept, all, lost.c_str());
+  check(kept >= all - 4, "deep vibrato keeps the note");
+}
+
 static void ends(double rate) {
   const Radiation radiation(rate);
   Flute f;
@@ -355,6 +405,7 @@ int main(int argc, char** argv) {
   starts(48000);
   slurs(48000);
   tuning(48000);
+  vibrato(48000);
   ends(48000);
   speed(48000);
   if (argc > 2) {   // the choice of rate, by hand
