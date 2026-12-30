@@ -1,0 +1,181 @@
+"""
+Generates the flute's tables and reference numbers from the research model.
+
+  src/model/Tables.h           every fingering's air column as resonances, and the player's settings
+  tests/reference/notes.csv    what the research model plays: 37 notes at pp, mf, ff
+  tests/reference/traces.csv   air velocity at the embouchure hole, sample for sample, for a few notes
+  tests/reference/targets.csv  the same numbers for the University of Iowa's flute, as measured in the research
+
+The model lives in 10d6/instrument-research (tools/analysis/flute_*.py; private). Its commit is recorded in what
+this writes. The reference notes have no vibrato, wander or breath noise, so nothing in them is random.
+
+Usage (needs numpy, scipy, numba; about 2 minutes on two cores):
+  python3 tools/tables.py ../instrument-research            write the files
+  python3 tools/tables.py ../instrument-research --check    make them again and compare with the ones here
+"""
+import os, re, subprocess, sys
+for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"): os.environ[v] = "1"   # the fits repeat exactly
+from multiprocessing import Pool
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FILES = ("src/model/Tables.h", "tests/reference/notes.csv", "tests/reference/traces.csv", "tests/reference/targets.csv")
+LOUD = dict(pp=0., mf=.5, ff=1.)
+SETTINGS = ("pressure", "distance", "thickness", "offset", "width", "cover")
+HARMONICS, MAX_MODES = 12, 32
+SECONDS, STEADY = 1.4, (.9, .48)       # length of a reference note; where it is measured, and for how long
+TRACES = (("C4", "ff"), ("G#4", "mf"), ("A4", "mf"), ("E5", "pp"), ("C6", "ff"), ("C7", "mf"))
+TRACE_STEP, TRACE_LENGTH = 97, .3      # every 97th sample at 176.4 kHz (prime, so it doesn't lock to a pitch), seconds
+STILL = dict(pressure=0, offset=0, width=0)
+
+
+def research(path):
+    sys.path.insert(0, os.path.join(path, "tools", "analysis"))
+    import flute_play
+    return flute_play
+
+
+def bends(P, n, hz):
+    """Cents each resonance moves per 100 % more cover, from a step of 2 %. The research takes a step of 40 %, across which
+    three resonances (A4, G5 and G#5, five or more times the note) get paired with a neighbour and seem to move ten times too far."""
+    B = P.B; f = np.arange(150., 9000, 1); hole = B.corr(B.midi(n)) * B.z_flanged(f, B.EMB["r_out"], B.breath(0)); z = B.z_tube(f, B.FING[n], B.breath, slide=P.SLIDE)
+    less, more = (np.array([q[0] for q in B.minima(f, z + k * hole, 9e9)]) for k in (.99, 1.01)); near = lambda x, v: v[np.argmin(abs(v - x))]
+    return np.array([B.cents(near(x, more), near(x, less)) / .02 for x in hz])
+
+
+def radiated(P, n, modes, rounds=60):
+    """How much each resonance's velocity and displacement add to the radiated sound. The embouchure and the open holes
+    are separate sources; the research adds their powers, as a filter with peaks up to 30 dB high between the harmonics. Those
+    peaks are the air column's own, so weights on its resonances give the same sound with no filter. The phase is free,
+    so it is found by turns: fit, keep the phase, fit again. Returns the weights and the worst error at a harmonic."""
+    a, w, Q = modes; f0 = P.F0[n]; f = np.arange(150., 9000, 5); s = 2j * np.pi * f[:, None]
+    A = a * s / (w**2 + s**2 + s * w / Q); Y = A.sum(1)
+    want = P.B.radiation(f, P.B.FING[n], slide=P.SLIDE) * np.abs(Y); F = np.hstack([A, A * (w / s)])
+    k = np.arange(1, int(9000 / f0) + 1) * f0; off = np.abs(1200 * np.log2(f[:, None] / k)).min(1)
+    W = (.15 + np.exp(-(off / 60)**2)) / want * np.where(f < 6000, 1, .4)      # near the harmonics counts most
+    M = np.vstack([(F * W[:, None]).real, (F * W[:, None]).imag]); m = M.shape[1]
+    inverse = np.linalg.pinv(np.vstack([M, 1e-3 * np.linalg.norm(M, axis=0).max() * np.eye(m)])); phase = Y / np.abs(Y)
+    for _ in range(rounds):
+        b = want * phase * W; g = inverse @ np.concatenate([b.real, b.imag, np.zeros(m)]); y = F @ g; phase = y / np.abs(y)
+    e = np.interp(k, f, np.abs(20 * np.log10(np.abs(y) / want)))
+    return g[:len(a)], g[len(a):], float(e[k < 5000].max())
+
+
+def play(P, n, s, dyn, start):
+    J = P.J; N = int(SECONDS * J.FS); c = P.shape(n, s, N, wander=STILL)
+    if start == "tongued": P.tongued(c, n, dyn=dyn)
+    else: c["pm"] *= np.minimum(np.arange(N) / J.FS / .03, 1)
+    return J.blow(P.tube(n)[0], c["pm"], c["W"], c["h"], c["y0"], c["width"], np.zeros(N), c["cover"])
+
+
+def note(job):
+    """One semitone: its air column, and what it plays at each loudness."""
+    path, n = job; P = research(path); D = P.load(os.path.join(path, "data/woodwind_model")); J, B = P.J, P.B
+    (a, w, Q, error, _), rad = P.tube(n); bend = bends(P, n, w / 2 / np.pi); P._M[n] = (a, w, Q, error, bend)      # play() uses these too
+    v_, z_, worst = radiated(P, n, (a, w, Q))
+    air = dict(midi=B.midi(n), name=n, worst=worst, modes=[tuple(map(float, m)) for m in zip(a, w / 2 / np.pi, Q, bend, v_, z_)])
+    rows, traces = [], {}
+    for d, dyn in LOUD.items():
+        s = P.at(D, dyn, n)
+        for start in ("tongued", "plain"):       # a few soft high notes jump from a tongued start without breath noise
+            v = play(P, n, s, dyn, start); q = J.analyse(v, P.F0[n], HARMONICS, *STEADY, rad); r = q[1] / P.F0[n]
+            if abs(r - round(r)) < .06 and r > .9 and q[2][0] > .03: break
+        else: sys.exit(f"{n} at {d} doesn't sound")
+        rows.append([air["midi"], d, start, "%.3f" % q[0], "%.2f" % q[4]] + ["%.1f" % max(x, -80) for x in q[3]])
+        if (n, d) in TRACES: traces[n, d] = v[:int(TRACE_LENGTH * J.FS):TRACE_STEP]
+    return air, rows, traces
+
+
+def header(airs, P, D, commit):
+    J = P.J; g = lambda x: "%.9g" % x; row = lambda v: "{" + ", ".join(g(x) for x in v) + "}"
+    o = ["// Generated by tools/tables.py from the research model: don't edit by hand.", f"// instrument-research {commit}",
+         "#pragma once", "", "namespace flute {", "",
+         "// A resonance of the air column, driven by the pressure p (Pa) at the embouchure hole:",
+         "//   x' = strength p - (w/q) x - w^2 z,  z' = x,  w = 2 pi hz.",
+         "// The air moves in the hole at the sum of x (m/s). What radiates is the sum of",
+         "// fromVelocity x + fromDisplacement w z: the hole and the open tone holes together, as a velocity at the hole.",
+         "struct Mode {", "  double strength, hz, q;", "  double bend;   // cents it moves when the lips cover the hole 100 % more",
+         "  double fromVelocity, fromDisplacement;", "};", "",
+         "struct AirColumn {", "  int midi;                    // the note this fingering plays",
+         "  double distance, thickness;  // this note's own correction to the lips, as factors", "  int modeCount;", f"  Mode modes[{MAX_MODES}];", "};", "",
+         f"inline constexpr int kLowestNote = {airs[0]['midi']}, kHighestNote = {airs[-1]['midi']};", "",
+         f"inline constexpr AirColumn kAirColumns[{len(airs)}] = {{"]
+    for b in airs:
+        if len(b["modes"]) > MAX_MODES: sys.exit("raise MAX_MODES")
+        o += [f"  {{{b['midi']}, {', '.join(g(x) for x in P.NOTE.get(b['name'], (1, 1)))}, {len(b['modes'])}, {{   // {b['name']}"] + ["    " + row(m) + "," for m in b["modes"]] + ["  }},"]
+    T, V, W = P.TONGUE, D["vibrato"], D["wander"]
+    line = lambda v: "{" + ", ".join(row(x) for x in v) + "}"
+    o += ["};", "", "// The jet.", f"inline constexpr double kAirDensity = {g(J.RHO)};        // kg/m3", f"inline constexpr double kHoleArea = {g(J.S_OPEN)};    // m2, what the lips leave open",
+          f"inline constexpr double kWaveSpeed = {g(J.CP)};          // of a bend travelling along the jet, as a fraction of the jet's speed",
+          f"inline constexpr double kGrowth = {g(J.GROWTH)};             // of that bend, per jet thickness travelled",
+          f"inline constexpr double kGrowthStops = {g(J.ST0)};       // at this frequency x thickness / speed", f"inline constexpr double kVortexLoss = {g(J.ALPHA_VC)};",
+          "inline constexpr double kJetHalfWidth = 0.4;      // over its thickness", "inline constexpr double kBreathNoise = 0.006;     // rms movement of the jet, in thicknesses", "",
+          "// The player. With x = octaves above C5 (523.25 Hz), a setting is exp(atC5 + perOctave x), but for the",
+          "// width and cover, which are atC5 + perOctave x. Pressure is a factor on 0.8 Pa per Hz; distance on",
+          "// (1.8 + 100/sqrt(Hz)) mm; thickness on 0.8 mm (262/Hz)^0.25. Offset is in jet half-widths, width a share",
+          "// of the hole's, cover how much more than usual the lips cover it.", "struct Line { double atC5, perOctave; };",
+          "struct Settings { Line pressure, distance, thickness, offset, width, cover; };", "inline constexpr Settings kSettings[3] = {"]
+    o += ["  " + line(D["law"][d]) + f",  // {d}" for d in LOUD]
+    o += ["};", "", "// A tongued start: extra pressure (a fraction), and factors on distance and thickness, held for some periods of the",
+          "// note and then eased away, while the pressure rises over other periods.",
+          "struct Tongue { double pressure, distance, thickness, held, rise; };", "inline constexpr int kLastLowTongue = 68;   // G#4: kTongueLow up to here, kTongueHigh above",
+          "inline constexpr Tongue kTongueLow[3] = {"] + ["  " + row(T[d]) + f",  // {d}" for d in LOUD]
+    o += ["};", f"inline constexpr Tongue kTongueHigh = {row(T['high'])};", f"inline constexpr double kTonguePerOctave = {g(T['above_c5'])}, kTongueLoud = {g(T['loud'])};   // more of kTongueHigh on high notes, less when loud", "",
+          "// Vibrato's swing at full depth: pressure and width as fractions, and cover, which falls as the pressure rises.",
+          "struct Swing { double pressure, width, cover; };", "inline constexpr Swing kVibrato[3] = {"] + ["  " + row(V[d]) + f",  // {d}" for d in LOUD]
+    o += ["};", "", "// Slow random movement (0.7 to 6 Hz) of a held note, rms, as fractions.", f"inline constexpr double kWanderPressure = {g(W['pressure'])}, kWanderWidth = {g(W['width'])};", "", "}  // namespace flute", ""]
+    return "\n".join(o)
+
+
+def targets(P, D):
+    """Iowa's flute on the model's scale: its level has one constant added, and so has its pitch."""
+    os.chdir(D["path"]); I = P.J.iowa(); R = []
+    for n in P.NOTES:
+        for d in LOUD:
+            if (d, n) in I:
+                h, noise, cents, level = I[d, n]
+                R.append([P.B.midi(n), d, "%.1f" % (cents + D["pitch_offset_cents"]), "%.1f" % (level + D["level_offset_db"]), "%.1f" % noise] + ["%.1f" % x for x in h])
+    return R
+
+
+def make(path):
+    if subprocess.run(["git", "-C", path, "status", "--porcelain", "tools/analysis", "data/woodwind_model", "data/woodwind_measurements"], capture_output=True, text=True, check=True).stdout:
+        sys.exit("instrument-research has uncommitted changes: commit them first, so the recorded commit is true")
+    commit = subprocess.run(["git", "-C", path, "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    P = research(path); D = P.load(os.path.join(path, "data/woodwind_model")); D["path"] = path
+    with Pool(os.cpu_count()) as pool: R = pool.map(note, [(path, n) for n in P.NOTES], 1)
+    print("radiation at harmonics below 5 kHz: worst error %.1f dB, median of the notes' worst %.1f" % (max(r[0]["worst"] for r in R), np.median([r[0]["worst"] for r in R])))
+    rows = [r for _, q, _ in R for r in q]; T = {k: v for _, _, t in R for k, v in t.items()}
+    print("plain starts:", [(r[0], r[1]) for r in rows if r[2] == "plain"])
+    head = f"# generated by tools/tables.py from instrument-research {commit}\n"
+    text = lambda names, R: ",".join(names) + "\n" + "".join(",".join(map(str, r)) + "\n" for r in R); hs = lambda k: [f"h{i}_db" for i in range(1, k + 1)]
+    notes = head + text("midi loudness start pitch_hz level_db_1p5m".split() + hs(HARMONICS), rows)
+    traces = head + text(["sample"] + [f"v_{P.B.midi(n)}_{d}" for n, d in TRACES], [[i * TRACE_STEP] + ["%.7g" % T[k][i] for k in TRACES] for i in range(len(T[TRACES[0]]))])
+    aims = head + "# measured from the University of Iowa MIS flute, without vibrato; one constant each added to pitch and level to match the model's scale\n" + text("midi loudness cents_re_et level_db_1p5m noise_1_8khz_db".split() + hs(8), targets(P, D))
+    return header([r[0] for r in R], P, D, commit), notes, traces, aims
+
+
+NUMBER = re.compile(r"(?<![A-Za-z_0-9.#])-?\d+(?:\.\d+)?(?:e[-+]?\d+)?")
+
+
+def compare(name, new):
+    """Another machine's fits can differ in the last digits, so numbers may differ by 1 part in 100 000, or one unit in a CSV's last place."""
+    with open(os.path.join(ROOT, name)) as f: old = f.read()
+    skip = lambda s: "\n".join(l for l in s.split("\n") if "instrument-research " not in l)
+    old, new = skip(old), skip(new)
+    if NUMBER.sub("#", old) != NUMBER.sub("#", new): return f"{name}: the text or layout differs"
+    tol = .11 if name.endswith(("notes.csv", "targets.csv")) else 1e-6
+    bad = sum(abs(float(a) - float(b)) > max(tol, 1e-5 * abs(float(a))) for a, b in zip(NUMBER.findall(old), NUMBER.findall(new)))
+    return f"{name}: {bad} numbers differ" if bad else None
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if a != "--check"]
+    if len(args) != 1: sys.exit(__doc__)
+    out = make(os.path.abspath(args[0]))
+    if "--check" in sys.argv:
+        bad = [b for b in map(compare, FILES, out) if b]
+        print("\n".join(bad) or "OK: the tables are what the research model gives"); sys.exit(bool(bad))
+    for name, text in zip(FILES, out):
+        with open(os.path.join(ROOT, name), "w") as f: f.write(text)
+        print(name, len(text) // 1024, "KB")

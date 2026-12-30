@@ -5,6 +5,25 @@ The owner plays it and gives feedback; Claude writes the code and opens PRs.
 The owner tests via the PR's GitHub Pages preview, and installs the plugin zips
 from CI at milestones.
 
+**Read [`docs/PLAN.md`](docs/PLAN.md) first:** the PRs in order, what each has
+to achieve, and what is already known. Update it in every PR.
+
+## The model
+
+- `src/model/` is the flute: plain C++20, no synthkit, no allocation while
+  playing. `src/Synth.cpp` connects it to the kit. One voice is one player.
+- `src/model/Tables.h` and `tests/reference/` are generated. Never edit them:
+  change `tools/tables.py` and run it. It needs a checkout of
+  10d6/instrument-research (private, so CI can't run it):
+  `pip install numba scipy`, then `python3 tools/tables.py ../instrument-research`
+  (under a minute); `--check` compares instead of writing.
+- The physics, the listening log and what was tried and dropped are in that
+  repo: start with `docs/woodwinds/flute_model.md`.
+- This repo is public. Don't add recordings: the Iowa samples have no formal
+  licence. Measured numbers are fine, with their source.
+- 10d6/horn is the sister synth, one step ahead: look there first for how
+  something was wired to synthkit.
+
 ## Ground rules
 
 1. **`synthkit/API.md` is the contract.** Work in this repo needs only that
@@ -54,6 +73,7 @@ npx playwright install --with-deps chromium`. synthkit's CLAUDE.md has more
 ```
 cmake -S . -B build -G Ninja && cmake --build build
 ./build/flute_render --check . --out build/renders
+ctest --test-dir build -R '^flute_' -E '_check$' --output-on-failure   # the model's own tests
 ./build/flute_render tests/chord.json --out x.wav
 ./build/flute_render --params
 python3 synthkit/tools/stress.py build/flute_render 300   # random playing: every note must stop (API.md §10; effects' mix at 0)
