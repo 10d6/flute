@@ -1,0 +1,149 @@
+# The plan
+
+A playable concert flute from the offline model in 10d6/instrument-research
+(`docs/woodwinds/flute_model.md` there, commit `f6020cd`), built the way
+10d6/horn was. Each PR has a preview to play. PRs 3 to 7 end in a round of
+listening.
+
+| PR | What | Done when |
+|---|---|---|
+| **1. Identity, tables, references** (this one) | `synth.json`. `tools/tables.py` writes the 37 air columns, their radiation and the player's settings as C++ tables, and what the research model plays as numbers | The tables regenerate identically; CI passes |
+| **2. The flute in C++** | Jet, air column and radiation in `src/model/`, without synthkit | All 37 notes at pp, mf and ff match the references within limits set there; the sample rate is chosen; speed is measured natively and in the browser |
+| **3. First playable flute** | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander | It plays in the preview; every note stops. *Listening* |
+| **4. Slurs and legato** | Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
+| **5. Vibrato, bend, glide, tunings** | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4. A control for how far pitch follows loudness | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
+| **6. Tone: the second harmonic** | A better jet law, then a refit of every setting, with a B foot and the low B. The least certain PR (below) | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
+| **7. Attacks, and one set of rules** | Faster starts on C4–D4, soft B6 and C7. Remove the switch between two tongued starts at G♯4/A4, and the seven notes with their own lip settings if possible | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
+| **8. Air and techniques** | Breath noise as a control, breathed attacks, flutter-tongue, overblown harmonics. Notes above C7 if they work | Each is playable and none breaks ordinary notes |
+| **9. Room, page, presets** | synthkit's reverb and EQ, final layout, solo and section presets. In Poly each voice is another player, slightly different | Presets pass `--check` |
+| **10. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
+
+Gaps found in synthkit become small PRs there. What is learned here goes back
+to instrument-research.
+
+## Each PR in more detail
+
+### 1. Identity, tables, references
+- The rest of the horn's features (voice modes, no kit envelope) wait for PR 3, when the flute replaces the scaffold's oscillator.
+- Tables per fingering: each resonance's strength, frequency, Q and how far lip
+  cover moves it (19–28 resonances), and how it radiates.
+- Tables for the player: the six settings at pp, mf and ff, tonguing, vibrato,
+  wander, and the seven notes' corrections.
+- References: pitch, level and harmonics of 37 notes at three loudnesses; a few
+  sample-by-sample traces with noise and wander off; the Iowa flute's numbers as targets.
+- This repo is public and instrument-research is private, so CI only checks the
+  committed tables. No recordings here.
+
+### 2. The flute in C++
+- Port `run()` first, at 176.4 kHz in double precision, and match the traces. Only then make it faster.
+- **The jet's smoothing filter is the main cost,** not the resonators the
+  research lists: up to 257 taps per sample on C4. It must stay one tap per
+  sample (the research found that a coarser one silences low notes).
+- Radiation needs no filter: the tables hold two weights per resonance (below).
+- Start reference notes with tonguing: a few high notes never speak from a plain breath with no noise.
+- Handle very small numbers as notes die away (below).
+
+### 3. First playable flute
+- **Releases are new work.** The research never looked at how notes end, and the
+  horn's first version ended every note with a burst of noise. Measure the Iowa
+  flute's note ends first.
+- Run synthkit's random playing: every note must stop.
+- Listen for a step between G♯4 and A4. The horn had two separately fitted sets
+  meeting at C4, and that was the first thing the owner heard.
+
+### 4. Slurs and legato
+- Each air column radiates its own sound through its own holes; feeding one to
+  the other gave level spikes of up to 3 × in the research.
+- Fix the known failures (below), all in the middle and upper range, probably
+  with a small lip or breath gesture on those leaps.
+- Test every pair of notes up to an octave apart, on several random seeds, and keep that test for later PRs.
+
+### 5. Vibrato, bend, glide, tunings
+- A pitch LFO alone won't sound right: flute vibrato is mostly level and tone.
+  So it is the synth's own, not the kit's LFO, though its depth can be modulated.
+- Start from one setting for all loudnesses (breath ±25 %, opening ±15 %, cover
+  ±15 %), as the research suggests, starting about 0.35 s into a tongued note.
+- Real flutes go about 20 cents flat at pp. Offer a "pitch correction" amount
+  and choose its default by ear.
+
+### 6. Tone: the second harmonic
+- It is about 10 dB too weak on C4–B4 at mf. An 81-point search found no setting
+  that fixes it without spoiling something else.
+- Try in order: the discrete-vortex jet, a better embouchure, the jet's shape
+  across its width. Prototype in instrument-research, then port.
+- **Set a limit on this.** If none works, use a correction filter per note, as
+  the horn does for its tone, and move on.
+- A new jet means refitting everything, so give the research PR 1's lip-cover fix in the same pass.
+
+## Why this order
+
+PR 6 is the research's own next step, but it comes after the flute is playable:
+it is open-ended, the tone already got good comments, and a fast C++ model makes
+the refit quicker. The settings are generated tables, so refitting later
+replaces numbers, not code. The cost is that slur, vibrato and attack checks
+have to be run again.
+
+## Known before starting
+
+Measured on 30 December 2026 with throwaway scripts on the Python model at
+`faa5e13`, by numbers only, not by ear.
+
+- **Slurs mostly work already.** 312 of 324 landed: 13 starting notes, up and
+  down 1, 2, 4, 7 and 12 semitones, at pp, mf and ff, one random seed. Steps of 1
+  and 2 never failed. Failures: C5→E5, D♯5→D♯4, A5→E6 (all loudnesses), C6→F5,
+  D♯6→G♯5 (all loudnesses), F♯6→B5. Most jump to a neighbouring harmonic.
+- **Loudness can move while a note sounds.** 19 notes going from pp to ff, and
+  the same 19 from ff to pp, all kept their note.
+- **Bend works by scaling the air column and the jet speed together.** At ±1 and
+  ±2 semitones, 154 of 156 notes held, within 0.4 cents. Both failures were at ff
+  (D♯5 up 1, F♯5 down 1). These were set at the start of the note, not moved while it sounded.
+- **88.2 kHz may be enough.** Against 352.8 kHz, 57 steady notes moved by at most
+  2.2 cents, 1.4 dB in level and 1.1 dB in harmonics, and the same ones spoke. At
+  44.1 kHz five more fail. The horn needed 176.4. Not yet tried with tonguing,
+  noise or slurs. It would at least halve the work.
+- **Speed.** A C++ sketch of the loop at 176.4 kHz runs at 42× real time on C4
+  and 66× on C7 in single precision (29× and 50× in double), on one cloud core.
+  It leaves out lip movement, slurs, radiation and synthkit. The browser will be
+  slower: the horn's loop kept about 60 % of its native speed there.
+- **Dying notes can get slow.** When the sketch's sound died away, single
+  precision ran about 8 times slower than double, most likely from extremely small
+  numbers (denormals). WebAssembly can't turn these off, so the model must.
+
+## Decided
+
+- **Name** Concert Flute, id `concert-flute`, plugin code `Flut`. Permanent once
+  released. It leaves room for an alto flute or a piccolo.
+- **Playable first, tone later** (PR 6). The owner likes the sound as it is.
+- **Legato by default,** then Mono (every note tongued) and Poly (a section).
+- **No sustain pedal and no kit envelope:** the player's breath holds and shapes the note.
+- **The low B comes with PR 6.** It needs the longer B foot, which changes every
+  low note a little, and PR 6 refits all the settings anyway.
+- **Pitch follows loudness** partly, by default; how much is chosen by ear in PR 5.
+- **The tables are public; recordings are not included.** No licence chosen yet.
+
+**Licence:** the Iowa recordings behind the settings have no formal licence. Get
+written confirmation before a commercial release.
+
+## Learned in PR 1
+
+- **Radiation can come from the resonances.** The research filters the finished
+  sound by a curve with peaks up to 30 dB high. Those peaks are the air column's
+  own resonances, so two weights on each one give the same sound: within 0.7 dB at
+  the harmonics below 5 kHz (median of the notes' worst; 1.8 dB at most). No filter
+  to run, and in a slur each air column radiates through its own holes by itself.
+- **The research moves three resonances too far with the lips:** A4, G5 and G♯5,
+  at five or more times the note, not only A4's as its guide says. Fixed in
+  `tools/tables.py`; played notes change by at most 0.2 cents and 0.7 dB.
+- **E6 and A6 at pp are fragile.** Tongued, without wander, each sometimes jumped to
+  another resonance: E6 on 1 of 3 random seeds, A6 on 2 of 3. Their references start plainly instead. For PR 3 and PR 7.
+- **C7 at ff** ends 4.5 dB away from the research's own figure, which was taken
+  earlier in the note, probably while it was still building up. Of 107 notes, 105 agree within
+  0.4 dB (C♯4 at pp is 1.5 dB off), and all within 0.2 cents.
+
+## Listening log
+
+| Round | The owner heard | What was measured | Change |
+|---|---|---|---|
+| Research 1, first sound | "I think it sounds quite good for a first round!" | | |
+| Research 2, *Morning Mood* | "Things sound great so far" | | |
+| Research 3, vibrato and tongued scale | "I liked the sound of the last demo" | | This synth |
