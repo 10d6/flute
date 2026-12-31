@@ -303,12 +303,12 @@ written confirmation before a commercial release.
 - **Air before the note,** after the second blind test, where the owner heard more breath and overtones at the start of the real notes and wondered about a tired
   player. The takes say it is dynamics: at pp the air above the 4th harmonic is within 6 to 12 dB of its later level from about 50 ms before a low note and 100 to 150
   before a high one, in both sets, on nearly every note. At mf it is 20 to 50 ms and fainter, 17 dB down. (Much of what comes earlier still in the pp takes is hiss.)
-  Now the jet blows past the edge first, not aimed yet: 40 ms at the bottom to 65 at the top at pp, 8 from mf up, none at Attack 100. That is shorter than
-  the real one, so that soft notes don't feel late. The note is then there 70 ms after the key at pp (median).
+  Now the jet blows past the edge first, not aimed yet: 40 ms at the bottom to 65 at the top at pp, none from mf up or at Attack 100, and then the note swells in over about 60. That is shorter than
+  the real one, so that soft notes don't feel late. The note is there 80 ms after the key at pp (median).
 - **Soft notes are aimed near the middle of the edge,** where the even harmonics vanish. The first drift made A4's octave come and go by up to 25 dB there, and the
   owner heard it as too much. The aim now moves in proportion to how far off the middle it is: 3 to 7 dB held, 11 to 15 with vibrato (the real A4: 13.7).
 - **The first note after loading jumped out** by up to 8 dB with close mics, since PR 9: the level match started from 1 and took 50 ms. It starts where it belongs now.
-- **Not changed:** the real player swells into many notes, soft ones most, over 0.1 to 0.35 s.
+- **Still shorter than the real one:** the player swells into many notes, soft ones most, over 0.1 to 0.35 s.
 - **Speed:** eight at ff in the browser 3.1x real time (3.3 before).
 
 ## Listening log

@@ -245,6 +245,7 @@ class Note {
     // Air comes first in a soft note, and more so high up; a hard tongue leaves no time for it.
     const double soft = std::clamp(1 - 2 * loudness, 0.0, 1.0), high = std::clamp((column.midi - 60) / 24.0, 0.0, 1.0);
     lead = style.lead * std::clamp(2 - amount, 0.0, 1.0) * (kLeadLoud + (kLeadLow + (kLeadHigh - kLeadLow) * high - kLeadLoud) * soft);
+    swell = lead > 0 ? kSwell * soft : 0;
     time = -lead;
   }
 
@@ -312,7 +313,7 @@ class Note {
       h.rush *= air;
       h.hiss *= air;
     } else {
-      const double up = risen(time / (tongue.rise / f + kBreathedRise * breathed * low)), from = lead > 0 ? kLeadPressure : 0;
+      const double up = risen(time / (tongue.rise / f + kBreathedRise * breathed * low + swell)), from = lead > 0 ? kLeadPressure : 0;
       h.pressure *= from + (1 - from) * up;
     }
     if (time < opens) h.width *= 1 - kBreathedClosed * breathed * (0.5 + 0.5 * std::cos(kPi * std::max(time, 0.0) / opens));
@@ -400,8 +401,9 @@ class Note {
   static constexpr double kLipsHz = 2.5, kLipsLowest = 0.25, kLipsAim = 0.1, kLipsReach = 0.02, kHighLess = 0.45;   // Hz, Hz, half-widths of the jet, a fraction (both rms)
   static constexpr double kVibratoAim = 0.08, kVibratoReach = 0.045, kUnevenAim = 0.9, kMostRolled = 1.5, kFreeAim = 0.7, kMostAim = 0.07, kLeastReach = 0.02;
   static constexpr double kFlutterPressure = 0.6, kFlutterWidth = 0.9, kUnevenFlutter = 0.08, kFlutterNudge = 0.5;
-  static constexpr double kLeadLoud = 0.008, kLeadLow = 0.04, kLeadHigh = 0.065, kLeadRise = 0.012, kLeadAims = 0.012;   // s
-  static constexpr double kLeadPressure = 1, kLeadAim = 0.8, kLeadAir = 1.8;
+  static constexpr double kLeadLoud = 0, kLeadLow = 0.04, kLeadHigh = 0.065, kLeadRise = 0.012, kLeadAims = 0.012;   // s
+  static constexpr double kSwell = 0.06;   // s: a soft note's breath grows on into it
+  static constexpr double kLeadPressure = 0.6, kLeadAim = 0.8, kLeadAir = 2.2;
   static constexpr double kPuff = 5;
   static constexpr double kLeastNudge = 1.3;
   static constexpr double kBreathedRise = 0.02, kBreathedOpens = 0.16, kBreathedClosed = 0.4;   // s, s, a fraction
@@ -417,7 +419,7 @@ class Note {
   Flutter flutter;
   double roll = 0, puff = 0, overblow = 0, overtones = 0;
   int left = 0;
-  double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, placed = 0, lead = 0, leap = 0, amount = 1, wander = 0;
+  double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, placed = 0, lead = 0, swell = 0, leap = 0, amount = 1, wander = 0;
 };
 
 }  // namespace flute
