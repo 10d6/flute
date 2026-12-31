@@ -35,6 +35,8 @@ STEADIER = {"D#5": (1.04, 1.1), "E5": (1.12, 1.22), "E6": (.94, 1), "G#6": (.93,
 # octaves too high, on nearly every hard start. Extra pressure, distance and thickness factors, periods held, periods of rise,
 # the nudge at the note's own pitch and its periods.
 STARTS = dict(pp=(-.010, 1.397, .881, 8, 18.5, .418, 24.6), mf=(.426, 1.394, 1.266, 8, 24.9, .485, 25), ff=(.355, 1.400, .922, 8, 25, .464, 25))
+# Vibrato's swing: pressure, width, cover. Fitted again to the Iowa flute on nine notes, since the lips and starts changed (PR 5).
+VIBRATO = dict(pp=(.3, .1, .03), mf=(.3, .1, .13), ff=(.3, .1, .22))
 STILL = dict(pressure=0, offset=0, width=0)
 
 
@@ -119,7 +121,7 @@ def header(airs, rows, P, D, commit):
     for b in airs:
         if len(b["modes"]) > MAX_MODES: sys.exit("raise MAX_MODES")
         o += [f"  {{{b['midi']}, {', '.join(g(x) for x in P.NOTE.get(b['name'], (1, 1)))}, {len(b['modes'])}, {{   // {b['name']}"] + ["    " + row(m) + "," for m in b["modes"]] + ["  }},"]
-    V, W = D["vibrato"], D["wander"]
+    V, W = VIBRATO, D["wander"]
     line = lambda v: "{" + ", ".join(row(x) for x in v) + "}"
     o += ["};", "", "// The jet.", f"inline constexpr double kAirDensity = {g(J.RHO)};        // kg/m3", f"inline constexpr double kHoleArea = {g(J.S_OPEN)};    // m2, what the lips leave open",
           f"inline constexpr double kWaveSpeed = {g(J.CP)};          // of a bend travelling along the jet, as a fraction of the jet's speed",

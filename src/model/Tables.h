@@ -1059,9 +1059,9 @@ inline constexpr Tongue kTongue[3] = {
 // Vibrato's swing at full depth: pressure and width as fractions, and cover, which falls as the pressure rises.
 struct Swing { double pressure, width, cover; };
 inline constexpr Swing kVibrato[3] = {
-  {0.3, 0.15, 0},  // pp
-  {0.1, 0.15, 0.2},  // mf
-  {0.45, 0, 0.2},  // ff
+  {0.3, 0.1, 0.03},  // pp
+  {0.3, 0.1, 0.13},  // mf
+  {0.3, 0.1, 0.22},  // ff
 };
 
 // Slow random movement (0.7 to 6 Hz) of a held note, rms, as fractions.

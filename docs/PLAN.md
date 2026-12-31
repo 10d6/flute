@@ -10,8 +10,8 @@ listening.
 | **1. Identity, tables, references** (done) | `synth.json`. `tools/tables.py` writes the 37 air columns, their radiation and the player's settings as C++ tables, and what the research model plays as numbers | The tables regenerate identically; CI passes |
 | **2. The flute in C++** (done) | Jet, air column and radiation in `src/model/`, without synthkit | All 37 notes at pp, mf and ff match the references within limits set there; the sample rate is chosen; speed is measured natively and in the browser |
 | **3. First playable flute** (done) | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander. Tuning, from PR 5: every note in tune at mf, and a control for how far pitch follows loudness | It plays in the preview; every note stops. *Listening* |
-| **4. Slurs and legato** (this one) | Starts that don't squeak, most of what PR 7 was for. Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
-| **5. Vibrato, bend, glide, tunings** | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3, and glide from PR 4 | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
+| **4. Slurs and legato** (done) | Starts that don't squeak, most of what PR 7 was for. Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
+| **5. Vibrato, bend, glide, tunings** (this one) | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3, and glide from PR 4 | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
 | **6. Tone: the second harmonic** | A better jet law, then a refit of every setting, with a B foot and the low B. The least certain PR (below) | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
 | **7. Evenness, and one set of rules** | One tongued start for all notes came with PR 4. Left: the eleven notes with their own lip settings, and how responsive the low notes are to play | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
 | **8. Air and techniques** | Breath noise as a control, breathed attacks, flutter-tongue, overblown harmonics. Notes above C7 if they work | Each is playable and none breaks ordinary notes |
@@ -205,6 +205,20 @@ written confirmation before a commercial release.
 - **Slurs dip in level for an instant,** to roughly half. To be judged by ear.
 - **Glide** runs the fingers through the notes in between, bending each a little.
 
+## Learned in PR 5
+
+- **One recipe fits every loudness:** breath ±30 %, lip opening ±10 %, and the lips' cover ±3, 13 and 22 %
+  at pp, mf and ff. Fitted on 9 notes over 80 combinations. The research's three rows didn't resemble each other.
+- **On 20 other notes** the pitch swings ±7, 14 and 19 cents in the middle octave (Iowa 7, 15, 21), and within
+  about 3.5 cents of the player's in every octave and loudness. Level swings are close too, but about 1.6 times too strong
+  on high notes at mf and ff. The level lags the pitch by 16 to 41°, the player's by 1 to 32°.
+- **Loud low notes pulse less than the player's** (0.26 against 0.38), and their upper harmonics too. Probably PR 6's fault, the jet.
+- **No note is lost** at the deepest setting (150 %), at 3 or 8 Hz: 222 of 222.
+- **It is a little uneven,** 5 % in rate and 15 % in depth [guesses], and each note begins at its own point of the swing,
+  so that a section doesn't pulse as one.
+- **Speed:** moving the lips all the time costs about a tenth: eight players at ff run at 4.5× real time in
+  the browser, one at 19×.
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -213,3 +227,4 @@ written confirmation before a commercial release.
 | Research 2, *Morning Mood* | "Things sound great so far" | | |
 | Research 3, vibrato and tongued scale | "I liked the sound of the last demo" | | This synth |
 | PR 3 | Low notes "very soft and breathy until they squeak loudly"; perhaps easier to play later. Note endings "sound fine" | The squeak is real: a wrong resonance, two octaves up, at the start of hard-tongued notes from C4 to G♯4. Soft and breathy is right for these notes | PR 4: new starts. How easily they play: PR 7 |
+| PR 4 | "I don't notice any issues" | | |

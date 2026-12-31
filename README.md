@@ -6,7 +6,7 @@ hole of a computed Boehm flute. It is a synth built on
 VST3 / AU plugin.
 
 **Status:** playable, slurred, tongued or several players at once, from C4 to C7.
-Vibrato and a room are still to come: see [the plan](docs/PLAN.md).
+A room is still to come: see [the plan](docs/PLAN.md).
 
 ## Playing it
 
@@ -25,6 +25,9 @@ to it, and sets how hard the note is tongued. With a breath controller, turn
 
 **Legato** slurs from one held key to the next; leave a gap to tongue. *Mono*
 tongues every note, and *Poly* plays several flutes at once.
+
+**Vibrato** comes in a moment after the tongue and goes on through slurs. To play
+its depth yourself, route aftertouch to *Vibrato* in the modulation matrix.
 
 ## Building
 

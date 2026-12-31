@@ -112,11 +112,21 @@ class Drift {
   double step = 0, at = 0, from = 0, to = 0, slow = 0, follow = 0;
 };
 
+// Breath, lip opening and lip cover swinging together. It comes in some time
+// after the tongue, and goes on through slurs.
+struct Vibrato {
+  double depth = 0;       // 1 as measured on the Iowa flute
+  double rate = 4.8;      // Hz
+  double delay = 0.35;    // s from the tongued start; it grows over kVibratoGrows
+};
+inline constexpr double kVibratoGrows = 0.35;
+
 // How a note is begun and held. The defaults are a machine's: nothing random.
 struct Style {
   double tongue = 1;      // 0 breathed, 1 as the research starts notes
   double wander = 0;      // slow unsteadiness: 1 as measured on the Iowa flute
   double noise = 0;       // breath noise in the jet: 1 as in the research
+  Vibrato vibrato{};
   const Tongue* shape = nullptr;   // instead of the tables' tongued start, for fitting
 };
 
@@ -151,9 +161,14 @@ class Note {
     time = 0;
     stopping = sinceSlur = -1;
     wander = style.wander;
+    vibrato = style.vibrato;
+    swingSize = swingFor(loudness);
     random.seed(seed);
     breath.start(kWanderHz, rate, random);
     lips.start(kWanderHz, rate, random);
+    unevenRate.start(kUnevenHz, rate, random);
+    unevenDepth.start(kUnevenHz, rate, random);
+    phase = random.uniform();   // players in a section don't swing together
 
     const auto logs = [](const Tongue& t) {
       return Tongue{std::log1p(t.pressure), std::log(t.distance), std::log(t.thickness), t.held, t.rise, t.nudge, t.nudgePeriods};
@@ -172,6 +187,7 @@ class Note {
   // A new loudness or pitch while it sounds, reached over `seconds`.
   void moveTo(double loudness, double ratio, double seconds) {
     goal = holdFor(*air, loudness, ratio);
+    swingSize = swingFor(loudness);
     left = std::max({static_cast<int>(std::lround(seconds * rate)), left, 1});   // a slur's glide isn't cut short
   }
   // Another note without the tongue.
@@ -184,6 +200,7 @@ class Note {
     moveTo(loudness, ratio, kSlur.lips);
   }
   void setWander(double w) { wander = w; }
+  void setVibrato(const Vibrato& v) { vibrato = v; }
 
   // The breath falls away over `seconds`.
   void stop(double seconds) {
@@ -217,6 +234,17 @@ class Note {
     const double b = breath.next(random), l = lips.next(random);
     h.pressure *= std::max(0.0, 1 + wander * kWanderPressure * b);
     h.width = std::clamp(h.width * (1 + wander * kWanderWidth * l), 0.1, 1.0);
+    const double grown = std::clamp((time - vibrato.delay) / kVibratoGrows, 0.0, 1.0);
+    const double faster = unevenRate.next(random), deeper = unevenDepth.next(random);
+    if (vibrato.depth > 0 && grown > 0) {
+      const double a = std::max(vibrato.depth * grown * (1 + kUnevenDepth * deeper), 0.0) * std::sin(2 * kPi * phase);
+      h.pressure *= std::max(1 + swingSize.pressure * a, 0.1);
+      h.width = std::clamp(h.width * (1 + swingSize.width * a), 0.1, 1.0);
+      h.cover -= swingSize.cover * a;
+    }
+    phase += vibrato.rate * (1 + kUnevenRate * faster) / rate;
+    phase -= std::floor(phase);
+
     if (stopping >= 0) {
       // The lips close as the breath falls. With the breath alone the note holds
       // on, then drops out, and sags too far in pitch.
@@ -236,13 +264,23 @@ class Note {
   }
 
  private:
+  static Swing swingFor(double loudness) {
+    const Between mix(loudness);
+    const Swing &a = kVibrato[mix.row], &b = kVibrato[mix.row + 1];
+    return {mix(a.pressure, b.pressure), mix(a.width, b.width), mix(a.cover, b.cover)};
+  }
+
   static constexpr double kWanderHz = 6;
+  static constexpr double kUnevenHz = 2, kUnevenRate = 0.05, kUnevenDepth = 0.15;   // vibrato, rms, as fractions
   static constexpr double kBreathLost = 0.85;   // by the end of a note, a fraction
   const AirColumn* air = nullptr;
   Hold now, goal;
   Tongue tongue{};    // pressure, distance and thickness as logarithms
   Random random;
-  Drift breath, lips;
+  Drift breath, lips, unevenRate, unevenDepth;
+  Vibrato vibrato;
+  Swing swingSize{};
+  double phase = 0;
   int left = 0;
   double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, leap = 0, amount = 1, wander = 0;
 };
