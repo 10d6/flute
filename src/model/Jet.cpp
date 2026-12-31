@@ -5,6 +5,11 @@ namespace flute {
 void Jet::setRate(double r) {
   rate = r;
   step = std::clamp(static_cast<int>(std::lround(kStep * r / 176400)), 4, kStep);
+  rushKeep = std::exp(-2 * kPi * 700 / r);
+  rushLowKeep = std::exp(-2 * kPi * 250 / r);
+  // White noise of size 1 comes out of the two low-passes at about this size.
+  const double g = 1 - rushKeep, k2 = rushKeep * rushKeep;
+  rushScale = 1 / std::sqrt(g * g * g * g * (1 + k2) / ((1 - k2) * (1 - k2) * (1 - k2)));
   puffCount = std::clamp(static_cast<int>(std::lround(12 * r / 176400)), 1, static_cast<int>(puffs.size()));
 }
 
@@ -15,6 +20,7 @@ void Jet::start(const AirColumn& column, const Hold& hold, double r, std::uint32
   past.fill(0);
   puffs.fill(0);
   puffAt = 0;
+  rush1 = rush2 = rushLow = 0;
   puffSum = nudgePhase = velocity = pushed = lastArrived = 0;
   now = 0;
   lastCentre = -1;
@@ -63,6 +69,8 @@ Jet::Drive Jet::driveFor(const Hold& h) const {
   d.push = h.width * kAirDensity * edge * b * speed / h.distance * rate;
   d.aim = h.offset;
   d.nudge = h.nudge;
+  d.rush = h.rush;
+  d.hiss = h.hiss;
   return d;
 }
 
@@ -139,9 +147,10 @@ void Jet::run(const Hold& to, double* radiated, double* hole) {
   const Drive goal = driveFor(to);
   const double part = 1.0 / step;
   const Drive slope{(goal.delay - drive.delay) * part, (goal.bend - drive.bend) * part, (goal.push - drive.push) * part,
-                    (goal.aim - drive.aim) * part, (goal.nudge - drive.nudge) * part};
+                    (goal.aim - drive.aim) * part, (goal.nudge - drive.nudge) * part,
+                    (goal.rush - drive.rush) * part, (goal.hiss - drive.hiss) * part};
   const bool nudged = goal.nudge != 0 || drive.nudge != 0;
-  const double loss = 0.5 * kAirDensity / (kVortexLoss * kVortexLoss), puffScale = kBreathNoise / kJetHalfWidth * noise / std::sqrt(static_cast<double>(puffCount));
+  const double loss = 0.5 * kAirDensity / (kVortexLoss * kVortexLoss), breath = kBreathNoise / kJetHalfWidth * noise, puffScale = 1 / std::sqrt(static_cast<double>(puffCount));
 
   for (int i = 0; i < step; ++i) {
     drive.delay += slope.delay;
@@ -165,7 +174,12 @@ void Jet::run(const Hold& to, double* radiated, double* hole) {
       puffSum += fresh - oldest;
       oldest = fresh;
       puffAt = puffAt + 1 == puffCount ? 0 : puffAt + 1;
-      bent += puffScale * puffSum;
+      rush1 = fresh + (rush1 - fresh) * rushKeep;
+      rush2 = rush1 + (rush2 - rush1) * rushKeep;
+      rushLow = rush2 + (rushLow - rush2) * rushLowKeep;
+      drive.rush += slope.rush;
+      drive.hiss += slope.hiss;
+      bent += breath * (drive.hiss * puffScale * puffSum + drive.rush * rushScale * (rush2 - rushLow));
     }
 
     if (nudged) {

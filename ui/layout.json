@@ -17,6 +17,16 @@
       { "param": "vibrato.rate", "label": "Rate", "info": "Swings a second. The flute measured has 4.7." },
       { "param": "vibrato.delay", "label": "Delay", "info": "How long after the tongue it begins. It goes on through slurs, and grows over a third of a second." }
     ] },
+    { "title": "Air", "controls": [
+      { "param": "air", "label": "Air", "size": "large", "info": "Breath noise. 100% is what was measured on a real flute; louder and higher notes have more." },
+      { "param": "puff", "info": "Extra air as a note is tongued." }
+    ] },
+    { "title": "Techniques", "controls": [
+      { "param": "flutter", "size": "large", "info": "Flutter-tongue: a rolled r, which keeps cutting the breath." },
+      { "param": "flutter.rate", "label": "Rate", "info": "How fast the tongue rolls." },
+      { "param": "flutter.length", "label": "Length", "info": "How long after the tongue the flutter lasts. All the way up, it lasts as long as the note." },
+      { "param": "overblow", "size": "large", "info": "Turns the air jet to bring out a low note's harmonics: hold one and turn this up. How many there are depends on the note, up to the 8th on the lowest. Turn it back for the note itself." }
+    ] },
     { "kit": "voices" },
     { "kit": "lfo1", "title": "LFO" },
     { "kit": "modMatrix", "wide": true }

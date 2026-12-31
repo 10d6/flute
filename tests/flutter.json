@@ -1,0 +1,14 @@
+{
+  "patch": "init",
+  "params": {"flutter": 100},
+  "length": 3.4,
+  "events": [
+    {"t": 0.0, "on": 62, "vel": 80},
+    {"t": 0.8, "off": 62},
+    {"t": 1.0, "on": 74, "vel": 80},
+    {"t": 1.8, "off": 74},
+    {"t": 2.0, "on": 86, "vel": 80},
+    {"t": 2.8, "off": 86}
+  ],
+  "expect": { "soundBy": 0.15, "silentAfter": 3.1999999999999997, "peakBelow": -3, "levelAt": [{"t": 0.5, "above": -40}, {"t": 1.5, "above": -40}, {"t": 2.5, "above": -40}] }
+}

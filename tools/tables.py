@@ -28,7 +28,7 @@ TRACES = (("C4", "ff"), ("G#4", "mf"), ("A4", "mf"), ("E5", "pp"), ("C6", "ff"),
 TRACE_STEP, TRACE_LENGTH = 97, .3      # every 97th sample at 176.4 kHz (prime, so it doesn't lock to a pitch), seconds
 KICK = .1                              # m/s in the first resonance, to start a trace: from nothing, rounding decides when a note begins
 # Lip distance and jet thickness, as factors, for notes that otherwise jump to another resonance (docs/PLAN.md, PRs 2 and 4).
-CORRECTIONS = {}   # none needed so far
+CORRECTIONS = {"E5": (1.04, 1.06)}   # loud, it now and then split into two notes a fifth apart
 # The tongued start, one rule for every note (tools/fit_starts.cpp). The research has two that meet at G#4; its low one squeaked, two
 # octaves too high, on nearly every hard start. Extra pressure, distance and thickness factors, periods held, periods of rise,
 # the nudge at the note's own pitch and its periods.
@@ -146,8 +146,8 @@ def header(airs, rows, P, D, commit):
           "// The player (tools/range.json, from tools/fit_range.cpp): how a note is held at pp, mf and ff, at evenly spaced points",
           "// from kLowestNote to kHighestNote, with straight lines between them. The first four are natural logarithms: of factors on",
           "// 0.8 Pa per Hz, (1.8 + 100/sqrt(Hz)) mm and 0.8 mm (262/Hz)^0.25, and of the jet's aim off the edge in half-widths.",
-          "// Width is a share of the hole's, cover how much more than usual the lips cover it.",
-          "struct Setting { double pressure, distance, thickness, offset, width, cover; };", f"inline constexpr int kRangePoints = {len(RANGE['mf'])};",
+          "// Width is a share of the hole's, cover how much more than usual the lips cover it. Rush and hiss are the breath noise", "// below and above about 1 kHz, as logarithms of multiples of kBreathNoise (fitted to the Iowa flute's noise between harmonics).",
+          "struct Setting { double pressure, distance, thickness, offset, width, cover, rush, hiss; };", f"inline constexpr int kRangePoints = {len(RANGE['mf'])};",
           "inline constexpr Setting kRange[3][kRangePoints] = {"]
     for d in LOUD: o += [f"  {{   // {d}"] + ["    " + row(v) + "," for v in RANGE[d]] + ["  },"]
     hz = {(r[0], r[1]): float(r[2]) for r in rows}

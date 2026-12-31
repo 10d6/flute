@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
 
   const auto play = [&](int midi, double breath, double seconds) {
     const AirColumn& column = kAirColumns[midi - kLowestNote];
-    Hold h = holdFor(column, loudness, 1, range);
+    Hold h = holdFor(column, loudness, 1, 0, range);
     h.pressure *= breath;
     Style style{1, 0, 1};
     style.hold = &h;
@@ -201,7 +201,7 @@ int main(int argc, char** argv) {
   std::printf("mean cost %.2f\n \"%s\": [\n", sum / (kHighestNote - kLowestNote + 1), name.c_str());
   for (int j = 0; j < kRangePoints; ++j) {
     const Setting& s = range[row][j];
-    std::printf("  [%.4f, %.4f, %.4f, %.4f, %.4f, %.4f]%s\n", s.pressure, s.distance, s.thickness, s.offset, s.width, s.cover, j + 1 < kRangePoints ? "," : "");
+    std::printf("  [%.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.3f, %.3f]%s\n", s.pressure, s.distance, s.thickness, s.offset, s.width, s.cover, s.rush, s.hiss, j + 1 < kRangePoints ? "," : "");
   }
   std::puts(" ]");
 }

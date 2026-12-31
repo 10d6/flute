@@ -369,6 +369,85 @@ static void vibrato(double rate) {
   check(kept >= all - 4, "deep vibrato keeps the note");
 }
 
+// Breathed starts, any amount of air and flutter-tongue
+// all still play the right note.
+static void techniques(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  const auto count = [&](const char* name, double least, auto&& styleFor) {
+    int right = 0, all = 0;
+    std::string wrong;
+    for (int midi = kLowestNote; midi <= kHighestNote; ++midi)
+      for (double loudness : {0.0, 0.5, 1.0}) {
+        const Style style = styleFor(midi);
+        const auto x = play(f, rate, 1.1, midi, loudness, style, static_cast<std::uint32_t>(midi * 13 + 100 * loudness));
+        ++all;
+        if (steady(x, 0.6, rate, midi).right) ++right;
+        else wrong += " " + std::to_string(midi) + "@" + std::to_string(loudness).substr(0, 3);
+      }
+    std::printf("%s: %d of %d right; wrong:%s\n", name, right, all, wrong.c_str());
+    check(right >= least * all, std::string(name) + " plays the right notes");
+  };
+  count("breathed starts", 0.97, [](int) { return Style{0.02, 1, 1}; });
+  count("no air", 0.99, [](int) { return Style{1, 1, 0}; });
+  count("four times the air", 0.94, [](int) { return Style{1, 1, 4}; });
+  count("puffs", 0.96, [](int) { Style s{1, 1, 1}; s.puff = 1; return s; });
+  count("flutter", 0.96, [](int) { Style s{1, 1, 1}; s.flutter = {1, 25, kFlutterOn}; return s; });
+}
+
+// The strongest harmonic of a low note, from its spectrum.
+static double strongest(const std::vector<float>& x, double from, double rate, int midi) {
+  const auto s = spectrum(x.data() + static_cast<std::size_t>(from * rate), static_cast<int>(0.25 * rate), 1 << 17);
+  const double df = rate / (1 << 17);
+  const auto at = [&](double hz) { return s.begin() + static_cast<std::ptrdiff_t>(hz / df); };
+  return static_cast<double>(std::max_element(at(150), at(5500)) - s.begin()) * df / nominalHz(midi);
+}
+
+// Turning the jet runs low notes up through their harmonics and back, whether
+// they are held or started there.
+static void overblowing(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  std::vector<float> x(static_cast<std::size_t>(0.6 * rate)), block(64);
+  int back = 0, notes = 0, fewest = 99, clean = 0, asked = 0;
+  for (int midi = kLowestNote; midi <= 72; ++midi)
+    for (double loudness : {0.2, 0.5, 0.8}) {
+      std::vector<int> heard;
+      const auto listen = [&](const std::vector<float>& y, double from) {
+        const double h = strongest(y, from, rate, midi);
+        ++asked;
+        if (std::abs(h - std::round(h)) < 0.05 * h) ++clean;
+        heard.push_back(static_cast<int>(std::round(h)));
+      };
+      for (int k = 0; k <= 10; ++k) {
+        Style s{1, 1, 1};
+        s.overblow = k / 10.0;
+        listen(play(f, rate, 0.7, midi, loudness, s, static_cast<std::uint32_t>(midi * 13 + k)), 0.4);
+      }
+      std::sort(heard.begin(), heard.end());
+      fewest = std::min(fewest, static_cast<int>(std::unique(heard.begin(), heard.end()) - heard.begin()));
+      // Held: up over a second, back over a second, and settled.
+      f.start(midi, loudness, 1, Style{1, 1, 1}, static_cast<std::uint32_t>(midi));
+      f.render(x.data(), static_cast<int>(x.size()));
+      const int blocks = static_cast<int>(2 * rate / 64);
+      for (int i = 0; i <= blocks; ++i) {
+        const double t = 2.0 * i / blocks;
+        f.setOverblow(t < 1 ? t : 2 - t);
+        f.moveTo(loudness, 1, 64 / rate);
+        f.render(block.data(), 64);
+      }
+      f.render(x.data(), static_cast<int>(x.size()));
+      f.render(x.data(), static_cast<int>(x.size()));
+      ++notes;
+      if (steady(x, 0.0, rate, midi).right) ++back;
+      else std::printf("  %d at %.1f stays at %.2f\n", midi, loudness, strongest(x, 0.2, rate, midi));
+    }
+  std::printf("overblown: at least %d harmonics on each note to C5; %d of %d are near a harmonic; %d of %d come back\n", fewest, clean, asked, back, notes);
+  check(fewest >= 3 && clean >= 0.97 * asked && back >= 0.95 * notes, "low notes overblow and come back");
+}
+
 static void ends(double rate) {
   const Radiation radiation(rate);
   Flute f;
@@ -407,6 +486,8 @@ int main(int argc, char** argv) {
   slurs(48000);
   tuning(48000);
   vibrato(48000);
+  techniques(48000);
+  overblowing(48000);
   ends(48000);
   speed(48000);
   if (argc > 2) {   // the choice of rate, by hand
