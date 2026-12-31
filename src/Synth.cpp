@@ -4,8 +4,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
+#include <vector>
 
 #include "model/Flute.h"
+#include "model/Mics.h"
 
 using namespace sk;
 
@@ -17,7 +20,7 @@ struct ConcertFlute;
 // nothing clicks. A slurred one goes on with the same flute: the fingers move
 // and the breath doesn't stop.
 struct Player : Voice {
-  explicit Player(ConcertFlute& s) : synth(s) {}
+  Player(ConcertFlute& s, std::size_t n) : synth(s), chair(n) {}
 
   void prepare(const PrepareInfo& info) override;
   void start(const NoteOn& n, const StartInfo& s) override;
@@ -26,9 +29,12 @@ struct Player : Voice {
   bool active() const override;
 
   ConcertFlute& synth;
+  const std::size_t chair;      // which of the synth's voices this is
 
   struct Instrument {
     flute::Flute flute;
+    flute::Mics mics;
+    float near = 1;             // how much of it is heard through the mics: 0 or 1, or on the way
     float gain = 0, fade = 0;   // fade: how much the gain drops per sample, once replaced
   };
   std::array<Instrument, 3> instruments;
@@ -45,6 +51,9 @@ struct ConcertFlute : Synth {
   Param dynamics, velLoudness, attack, velAttack, release, steady, wander;
   Param vibratoDepth, vibratoRate, vibratoDelay;
   Param air, puff, flutter, flutterRate, flutterLength, overblow;
+  Param micOn, micAim, micAngle, micHeight, micDistance, micWidth, sway, seat;
+  Param roomOn, space, amount, decay, damping, predelay;
+  Param eqOn, eqHp, eqHpSlope, eqLp, eqLpSlope, eqFreq[dsp::kEqBands], eqGain[dsp::kEqBands], eqQ[dsp::kEqBands];
 
   void defineParams(ParamBuilder& b) override {
     dynamics = b.add("dynamics").name("Dynamics").range(0, 100).def(50).unit("%").smoothing(30).modulatable().group("Playing")
@@ -64,12 +73,85 @@ struct ConcertFlute : Synth {
     flutterRate = b.add("flutter.rate").name("Flutter Rate").range(15, 35).def(25).unit("Hz").modulatable().group("Techniques");
     flutterLength = b.add("flutter.length").name("Flutter Length").range(0.05, flute::kFlutterOn).log().def(0.35).unit("s").group("Techniques");
     overblow = b.add("overblow").name("Overblow").range(0, 100).def(0).unit("%").smoothing(20).modulatable().group("Techniques");
+
+    micOn = b.add("mic.on").name("Mics On").toggle().def(1).group("Mics");
+    micAim = b.add("mic.aim").name("Mic Aim").range(0, 100).def(35).unit("%").smoothing(30).modulatable().group("Mics");
+    micAngle = b.add("mic.angle").name("Mic Angle").range(-180, 180).def(-30).unit("°").smoothing(30).modulatable().group("Mics");
+    micHeight = b.add("mic.elevation").name("Mic Elevation").range(-30, 90).def(10).unit("°").smoothing(30).modulatable().group("Mics");
+    micDistance = b.add("mic.distance").name("Mic Distance").range(flute::View::kNearest, flute::View::kFarthest).log().def(1.5).unit("m").smoothing(30).modulatable().group("Mics");
+    micWidth = b.add("mic.width").name("Stereo Width").range(0, 100).def(50).unit("%").group("Mics");
+    sway = b.add("mic.sway").name("Sway").range(0, 100).def(30).unit("%").group("Mics");
+    seat = b.add("mic.seat").name("Seat").range(-5, 5).def(0).unit("m").smoothing(30).group("Mics");
+    roomOn = b.add("room.on").name("Room On").toggle().def(1).group("Room");
+    std::vector<std::string> spaces;
+    for (const auto& room : dsp::kReverbSpaces) spaces.emplace_back(room.name);
+    space = b.add("room.space").name("Space").choices(spaces).def(2).group("Room");
+    amount = b.add("room.amount").name("Room Amount").range(0, 100).def(30).unit("%").modulatable().group("Room").cc(91);
+    decay = b.add("room.decay").name("Room Decay").range(0.25, 4).log().def(1).unit("x").group("Room");
+    damping = b.add("room.damping").name("Room Damping").range(0, 100).def(50).unit("%").group("Room");
+    predelay = b.add("room.predelay").name("Room Pre-delay").range(0, 100).def(15).unit("ms").group("Room");
+
+    const std::vector<std::string> slopes(std::begin(dsp::kEqSlopeNames), std::end(dsp::kEqSlopeNames));
+    eqOn = b.add("eq.on").name("EQ On").toggle().def(0).group("EQ");
+    eqHp = b.add("eq.hp").name("EQ High-pass").range(20, 5000).log().def(20).unit("Hz").group("EQ");
+    eqHpSlope = b.add("eq.hp.slope").name("EQ High-pass Slope").choices(slopes).def(1).group("EQ");
+    eqLp = b.add("eq.lp").name("EQ Low-pass").range(100, 20000).log().def(20000).unit("Hz").group("EQ");
+    eqLpSlope = b.add("eq.lp.slope").name("EQ Low-pass Slope").choices(slopes).def(1).group("EQ");
+    const struct { const char *id, *name; float hz; } bands[dsp::kEqBands] = {{"low", "Low", 300}, {"mid", "Mid", 1500}, {"high", "High", 5000}};
+    for (std::size_t k = 0; k < dsp::kEqBands; ++k) {
+      const std::string id = std::string("eq.") + bands[k].id, name = std::string("EQ ") + bands[k].name;
+      eqFreq[k] = b.add(id + ".freq").name(name + " Frequency").range(20, 20000).log().def(bands[k].hz).unit("Hz").group("EQ");
+      eqGain[k] = b.add(id + ".gain").name(name + " Gain").range(-18, 18).def(0).unit("dB").group("EQ");
+      eqQ[k] = b.add(id + ".q").name(name + " Q").range(0.3, 12).log().def(1).group("EQ");
+    }
   }
 
-  std::unique_ptr<Voice> makeVoice() override { return std::make_unique<Player>(*this); }
+  std::unique_ptr<Voice> makeVoice() override {
+    feeds.emplace_back();
+    return std::make_unique<Player>(*this, feeds.size() - 1);
+  }
+
+  void prepare(const PrepareInfo& info) override;
+  void processGlobal(GlobalContext& ctx, Buffer& io) override;
+
+  // Each player is heard through microphones of its own, as each note's holes are somewhere else. The room
+  // hears the flute from every side at once, so it gets that by itself, in here.
+  struct Feed {
+    float last = 0;        // so that it can't end on a step if the kit takes the voice away
+    bool fed = false;
+  };
+  std::vector<Feed> feeds;
+  std::array<float, kControlBlock> feed{};
+  // The kit turns voices down after `render` (a zone's fade, a stolen voice). It doesn't say by how much, so that
+  // is found from what the voices wrote to the left and what came out of it.
+  std::array<float, kControlBlock> wrote{};
+  float kitLevel = 1;
+  double swayed = 0;       // s, for the sway
+
+  dsp::Reverb reverb;
+  dsp::Eq eq, feedEq;      // the same for both
+  dsp::FxSwitch roomFx, eqFx;
+  float makeUp = 1;        // for the mics' place, smoothed
+  float crowd = 1;         // the gain for so many players at once, smoothed
+
+  template <class Context>
+  flute::Place place(Context& ctx) const {
+    flute::Place p;
+    p.aim = ctx.get(micAim) / 100;
+    p.angle = ctx.get(micAngle);
+    p.height = ctx.get(micHeight);
+    p.distance = ctx.get(micDistance);
+    p.spacing = ctx.get(micWidth) / 100;
+    p.seat = ctx.get(seat);
+    // The player isn't still: a few slow swings that never line up.
+    const double much = ctx.get(sway) / 100 * 8;   // degrees
+    p.turn = much * (0.6 * std::sin(1.13 * swayed) + 0.4 * std::sin(2.71 * swayed + 1));
+    p.tilt = 0.5 * much * (0.6 * std::sin(0.83 * swayed + 2) + 0.4 * std::sin(2.09 * swayed));
+    return p;
+  }
 };
 
-// Sound pressure at 1.5 m to the output: the loudest notes peak near -6 dBFS.
+// Sound pressure at 1.5 m to the output.
 static constexpr float kOutputPerPascal = 6;
 static constexpr float kHandOver = 0.04f;   // s: how long a replaced note takes to go
 
@@ -78,6 +160,7 @@ void Player::prepare(const PrepareInfo& info) {
   const auto& radiation = flute::Radiation::at(info.sampleRate);
   for (auto& i : instruments) {
     i.flute.prepare(radiation);
+    i.mics.prepare(info.sampleRate);
     i.gain = i.fade = 0;
   }
   playing = -1;
@@ -160,6 +243,8 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
       style.overblow = overblown;
       style.vibrato = vibrato;
       now.flute.start(note, loudness, ratio, style, static_cast<std::uint32_t>(rng().uniform() * 2147483648.0));
+      now.mics.reset();
+      now.near = ctx.on(synth.micOn) ? 1.f : 0.f;
       now.gain = kOutputPerPascal;
       now.fade = 0;
     }
@@ -173,14 +258,147 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
   }
   if (!held && playing >= 0) instruments[static_cast<std::size_t>(playing)].flute.stop(ctx.get(synth.release));
 
+  const flute::View view(synth.place(ctx));
+  const float wanted = ctx.on(synth.micOn) ? 1.f : 0.f, step = 1 / (0.01f * sampleRate);
+  std::array<float, kControlBlock> share{}, heard{};
   for (auto& i : instruments) {
     if (i.gain <= 0 || !i.flute.sounding()) continue;
-    float sound[kControlBlock];
-    i.flute.render(sound, out.frames);
+    float whole[kControlBlock], lips[kControlBlock], open[kControlBlock], left[kControlBlock], right[kControlBlock];
+    i.flute.render(whole, lips, open, out.frames);
+    i.mics.place(view, i.flute.holesAt());
+    i.mics.process(lips, open, left, right, out.frames);
     for (int k = 0; k < out.frames; ++k) {
-      out.add(k, sound[k] * i.gain);
+      i.near += std::clamp(wanted - i.near, -step, step);
+      const float all = whole[k] * i.gain;
+      const float l = all + (left[k] * i.gain - all) * i.near;
+      out.left[k] += l;
+      heard[static_cast<std::size_t>(k)] += l;
+      out.right[k] += all + (right[k] * i.gain - all) * i.near;
+      share[static_cast<std::size_t>(k)] += all;
       if (i.fade > 0) i.gain = std::max(0.f, i.gain - i.fade);
     }
+  }
+  for (std::size_t k = 0; k < static_cast<std::size_t>(out.frames); ++k) {
+    synth.feed[k] += share[k];
+    synth.wrote[k] += heard[k];
+  }
+  auto& mine = synth.feeds[chair];
+  mine.last = share[static_cast<std::size_t>(out.frames - 1)];
+  mine.fed = true;
+}
+
+void ConcertFlute::prepare(const PrepareInfo& info) {
+  reverb.prepare(info.sampleRate);
+  eq.prepare(info.sampleRate);
+  feedEq.prepare(info.sampleRate);
+  roomFx.prepare(info.sampleRate);
+  eqFx.prepare(info.sampleRate);
+  for (auto& f : feeds) f = {};
+  feed.fill(0);
+  wrote.fill(0);
+  makeUp = crowd = kitLevel = 1;
+  swayed = 0;
+}
+
+static constexpr float kWet = 0.4f;          // at 100 % the room is about as loud as the flute; the amount is squared
+// The room's loudness against the flute's own, at 100 %, as power (measured on a line in each space).
+static constexpr float kRoomPower[] = {3.7f, 2.1f, 2.6f, 1.9f, 1.8f};
+
+void ConcertFlute::processGlobal(GlobalContext& ctx, Buffer& io) {
+  const int n = std::min(io.frames, kControlBlock);
+  const float rate = static_cast<float>(ctx.sampleRate());
+  swayed += n / static_cast<double>(rate);
+
+  // A voice the kit has taken away leaves nothing behind but the end of its last sample.
+  const float dying = std::exp(-1 / (0.003f * rate));
+  for (auto& f : feeds) {
+    if (!f.fed && f.last != 0) {
+      for (int i = 0; i < n; ++i) feed[static_cast<std::size_t>(i)] += f.last *= dying;
+      if (std::abs(f.last) < 1e-7f) f.last = 0;
+    }
+    f.fed = false;
+  }
+
+  float both = 0, own = 0;
+  for (std::size_t i = 0; i < static_cast<std::size_t>(n); ++i) {
+    both += wrote[i] * io.left[i];
+    own += wrote[i] * wrote[i];
+    wrote[i] = 0;
+  }
+  const float before = kitLevel;
+  if (own > 1e-12f) kitLevel = std::clamp(both / own, 0.f, 1.f);
+
+  // Several players add up. Each gives way a little (2 dB for every doubling), so that chords don't hit the limiter.
+  const float goal = std::pow(10.f, -2 * std::log2(static_cast<float>(std::max(ctx.activeVoices(), 1))) / 20);
+  const float follow = 1 - std::exp(-1 / (0.05f * rate));
+  float room[kControlBlock], spare[kControlBlock];
+  for (int i = 0; i < n; ++i) {
+    crowd += (goal - crowd) * follow;
+    io.left[i] *= crowd;
+    io.right[i] *= crowd;
+    room[i] = feed[static_cast<std::size_t>(i)] * crowd * (before + (kitLevel - before) * static_cast<float>(i + 1) / static_cast<float>(n));
+    feed[static_cast<std::size_t>(i)] = 0;
+  }
+
+  eqFx.set(ctx.on(eqOn) && !ctx.fxBypassed());
+  if (eqFx.stopped()) {
+    eq.reset();
+    feedEq.reset();
+  }
+  if (eqFx.active()) {
+    dsp::Eq::Settings st;
+    st.lowCutHz = ctx.get(eqHp);
+    st.lowCutSlope = ctx.choice(eqHpSlope);
+    st.highCutHz = ctx.get(eqLp);
+    st.highCutSlope = ctx.choice(eqLpSlope);
+    for (std::size_t k = 0; k < dsp::kEqBands; ++k) st.band[k] = {ctx.get(eqFreq[k]), ctx.get(eqGain[k]), ctx.get(eqQ[k])};
+    float dryL[kControlBlock], dryR[kControlBlock], dryRoom[kControlBlock];
+    std::copy(io.left, io.left + n, dryL);
+    std::copy(io.right, io.right + n, dryR);
+    std::copy(room, room + n, dryRoom);
+    std::copy(room, room + n, spare);
+    eq.process(st, io.left, io.right, n);
+    feedEq.process(st, room, spare, n);
+    for (int i = 0; i < n; ++i) {
+      const float g = eqFx.next();
+      io.left[i] = dryL[i] + (io.left[i] - dryL[i]) * g;
+      io.right[i] = dryR[i] + (io.right[i] - dryR[i]) * g;
+      room[i] = dryRoom[i] + (room[i] - dryRoom[i]) * g;
+    }
+  }
+
+  // In a multi with a room of its own, that one hears the flute.
+  const bool shared = ctx.bus().shared, wanted = ctx.on(roomOn) && !ctx.fxBypassed();
+  if (shared) {
+    Buffer send = ctx.send();
+    for (int i = 0; i < n; ++i) send.add(i, room[i] * makeUp);
+  }
+  roomFx.set(wanted);
+  float inL[kControlBlock], inR[kControlBlock], wetL[kControlBlock], wetR[kControlBlock], gain[kControlBlock];
+  const Ramp mix = ctx.ramp(amount);
+  // With nobody playing the room rings out and then rests, costing nothing.
+  const bool anyone = ctx.activeVoices() > 0 || eqFx.active();
+  bool on = false;
+  for (int i = 0; i < n; ++i) {
+    const float m = std::max(mix.at(i), 0.f) * 0.01f;
+    gain[i] = kWet * m * m * roomFx.next();
+    on = on || (gain[i] > 0 && !shared && anyone);
+    inL[i] = inR[i] = on ? room[i] : 0;
+  }
+
+  // A hand on the fader: wherever the mics are, the whole is about as loud.
+  float up = 1;
+  if (ctx.on(micOn)) {
+    const float direct = static_cast<float>(flute::View(place(ctx)).power), amp = (shared ? ctx.bus().wetGain : gain[n - 1]) / kWet;
+    const float behind = kRoomPower[static_cast<std::size_t>(ctx.choice(space))] * amp * amp;
+    up = std::min(std::sqrt((1 + behind) / (direct + behind)), 4.f);   // at most 12 dB: the peaks of a far room would clip
+  }
+  const dsp::Reverb::Settings st{ctx.choice(space), ctx.get(decay), 1, ctx.get(damping), ctx.get(predelay), 0, 60, 12000, on};
+  const bool ringing = reverb.process(st, inL, inR, wetL, wetR, n);
+  for (int i = 0; i < n; ++i) {
+    makeUp += (up - makeUp) * follow;
+    io.left[i] = makeUp * (io.left[i] + (ringing ? gain[i] * wetL[i] : 0));
+    io.right[i] = makeUp * (io.right[i] + (ringing ? gain[i] * wetR[i] : 0));
   }
 }
 

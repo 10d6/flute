@@ -28,6 +28,23 @@
       { "param": "overblow", "size": "large", "info": "Turns the air jet to bring out a low note's harmonics: hold one and turn this up. How many there are depends on the note, up to the 8th on the lowest. Turn it back for the note itself." }
     ] },
     { "kit": "voices" },
+    { "title": "Mics", "power": "mic.on", "controls": [
+      { "param": "mic.aim", "label": "Aim", "size": "large", "info": "The point on the flute the mics are placed around. 0% is the lips: a little more breath and bite when they're close. 100% is the foot: smoother. It matters most within a metre; from far away it changes little." },
+      { "param": "mic.angle", "label": "Angle", "size": "large", "info": "Where the mics stand around the player. 0: in front. The flute points to the player's right, so -78 is off its far end and 90 is on the head's side. Sound leaves both the lips and the open holes: square to the flute (about 12) low notes lose their octave and sound pure and hollow; off either end the octave comes back and the note itself gives way, thinner and brighter. In between is balanced. 180 is behind the player's head, with less bite." },
+      { "param": "mic.elevation", "label": "Elevation", "info": "The mics' height, as an angle seen from the flute. 0 is level with it, 90 straight overhead." },
+      { "param": "mic.distance", "label": "Distance", "info": "How far the mics are from the point they aim at. Further away there is more room. The level is matched, so it stays about as loud." },
+      { "param": "mic.width", "label": "Width", "info": "How far apart the two mics are, up to 1 m. At 0 they are one, in mono, and the tone depends most on where it stands." },
+      { "param": "mic.seat", "label": "Seat", "info": "In an ensemble: how far to the right (or left) of the others this player stands, as the mics see it." },
+      { "param": "mic.sway", "label": "Sway", "info": "How much the player moves. The flute turns past the mics, so the tone is never quite still." }
+    ] },
+    { "title": "Room", "power": "room.on", "controls": [
+      { "param": "room.space", "type": "menu", "label": "Space" },
+      { "param": "room.amount", "label": "Amount", "size": "large", "info": "How much of the room you hear, for mics 1.5 m away. Further off there is more of it." },
+      { "param": "room.decay", "label": "Decay" },
+      { "param": "room.damping", "label": "Damping", "info": "More makes the room darker." },
+      { "param": "room.predelay", "label": "Pre-delay" }
+    ] },
+    { "title": "EQ", "power": "eq.on", "wide": true, "controls": [{ "type": "eq", "prefix": "eq." }] },
     { "kit": "lfo1", "title": "LFO" },
     { "kit": "modMatrix", "wide": true }
   ],

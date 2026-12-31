@@ -1,0 +1,19 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Close and Breathy",
+  "params": {
+    "mic.aim": 0,
+    "mic.angle": 20,
+    "mic.elevation": 20,
+    "mic.distance": 0.3,
+    "mic.width": 20,
+    "mic.sway": 15,
+    "room.space": 1,
+    "room.amount": 20,
+    "dynamics": 35,
+    "attack": 30,
+    "air": 130
+  }
+}

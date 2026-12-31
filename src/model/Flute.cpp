@@ -66,7 +66,8 @@ void Flute::prepare(const Radiation& r) {
   jet.setRate(fast);
   note.setRate(fast / jet.stepSize());
   const double w = std::tan(kPi * kRumbleHz / r.outputRate()), n = 1 / (1 + std::sqrt(2.0) * w + w * w);
-  for (auto& h : rumble) h = {n, -2 * n, n, 2 * (w * w - 1) * n, (1 - std::sqrt(2.0) * w + w * w) * n, 0, 0};
+  for (auto& sound : rumble)
+    for (auto& h : sound) h = {n, -2 * n, n, 2 * (w * w - 1) * n, (1 - std::sqrt(2.0) * w + w * w) * n, 0, 0};
   alive = false;
 }
 
@@ -82,9 +83,10 @@ void Flute::start(int midi, double loudness, double r, const Style& style, std::
   jet.setNoise(style.noise);
   fingered = midi;
   jet.setNudge(nominalHz(midi) * r * startsOn(overblow));
-  past.fill(0);
+  for (auto& p : past) p.fill(0);
   at = used = made = 0;
-  for (auto& h : rumble) h.s1 = h.s2 = 0;
+  for (auto& sound : rumble)
+    for (auto& h : sound) h.s1 = h.s2 = 0;
   alive = true;
 }
 
@@ -128,12 +130,14 @@ void Flute::moveTo(double loudness, double r, double seconds) {
   ratioSteps = std::max(static_cast<int>(std::lround(seconds * jet.sampleRate() / jet.stepSize())), 1);
 }
 
-void Flute::render(float* out, int frames) {
+void Flute::render(float* whole, float* lips, float* open, int frames) {
   const auto& taps = radiation->taps();
   const int n = static_cast<int>(taps.size()), times = radiation->factor();
+  float* const outs[kSounds] = {whole, lips, open};
+  const std::size_t sounds = lips && open ? kSounds : 1;
   for (int i = 0; i < frames; ++i) {
     if (!alive) {
-      out[i] = 0;
+      for (std::size_t s = 0; s < sounds; ++s) outs[s][i] = 0;
       continue;
     }
     for (int k = 0; k < times; ++k) {
@@ -143,27 +147,31 @@ void Flute::render(float* out, int frames) {
           ratio += (ratioGoal - ratio) / ratioSteps--;
           jet.setRatio(ratio);
         }
-        jet.run(note.next(), source.data());
+        jet.run(note.next(), source[0].data(), source[1].data(), source[2].data());
         used = 0;
         made = jet.stepSize();
         // Rung out: far below hearing. Ending here also keeps the
         // numbers from getting so small that they slow the processor down.
         if (!note.blowing() && jet.energy() < 1e-7) alive = false;
       }
-      past[static_cast<std::size_t>(at)] = past[static_cast<std::size_t>(at + kHistory)] = static_cast<float>(source[static_cast<std::size_t>(used++)]);
+      for (std::size_t s = 0; s < sounds; ++s)
+        past[s][static_cast<std::size_t>(at)] = past[s][static_cast<std::size_t>(at + kHistory)] = static_cast<float>(source[s][static_cast<std::size_t>(used)]);
+      ++used;
       at = at + 1 == kHistory ? 0 : at + 1;
     }
-    const float* x = past.data() + at + kHistory - n;
-    float a = 0, b = 0, c = 0, d = 0;
-    int j = 0;
-    for (; j + 4 <= n; j += 4) {
-      a += taps[static_cast<std::size_t>(j)] * x[j];
-      b += taps[static_cast<std::size_t>(j + 1)] * x[j + 1];
-      c += taps[static_cast<std::size_t>(j + 2)] * x[j + 2];
-      d += taps[static_cast<std::size_t>(j + 3)] * x[j + 3];
+    for (std::size_t s = 0; s < sounds; ++s) {
+      const float* x = past[s].data() + at + kHistory - n;
+      float a = 0, b = 0, c = 0, d = 0;
+      int j = 0;
+      for (; j + 4 <= n; j += 4) {
+        a += taps[static_cast<std::size_t>(j)] * x[j];
+        b += taps[static_cast<std::size_t>(j + 1)] * x[j + 1];
+        c += taps[static_cast<std::size_t>(j + 2)] * x[j + 2];
+        d += taps[static_cast<std::size_t>(j + 3)] * x[j + 3];
+      }
+      for (; j < n; ++j) a += taps[static_cast<std::size_t>(j)] * x[j];
+      outs[s][i] = static_cast<float>(rumble[s][1].process(rumble[s][0].process((a + b) + (c + d))));
     }
-    for (; j < n; ++j) a += taps[static_cast<std::size_t>(j)] * x[j];
-    out[i] = static_cast<float>(rumble[1].process(rumble[0].process((a + b) + (c + d))));
   }
 }
 

@@ -35,7 +35,7 @@ void Jet::Column::begin(const AirColumn& column, double r) {
   air = &column;
   ratio = r;
   slots = (column.modeCount + kLanes - 1) / kLanes * kLanes;
-  for (Bank* b : {&xx, &xz, &xp, &zx, &zz, &zp, &x, &z, &outX, &outZ}) b->fill(0);
+  for (Bank* b : {&xx, &xz, &xp, &zx, &zz, &zp, &x, &z, &outX, &outZ, &openX, &openZ}) b->fill(0);
   tunedCover = 1e9;
 }
 
@@ -47,7 +47,7 @@ void Jet::change(const AirColumn& column, double r, double seconds) {
 }
 
 Jet::Column::Sound Jet::Column::step(double p) {
-  double v[kLanes] = {}, r[kLanes] = {};
+  double v[kLanes] = {}, r[kLanes] = {}, o[kLanes] = {};
   for (int m = 0; m < slots; m += kLanes)
     for (int l = 0; l < kLanes; ++l) {
       const auto k = static_cast<std::size_t>(m + l);
@@ -56,8 +56,9 @@ Jet::Column::Sound Jet::Column::step(double p) {
       x[k] = newX;
       v[l] += newX;
       r[l] += outX[k] * newX + outZ[k] * z[k];
+      o[l] += openX[k] * newX + openZ[k] * z[k];
     }
-  return {v[0] + v[1] + v[2] + v[3], r[0] + r[1] + r[2] + r[3]};
+  return {v[0] + v[1] + v[2] + v[3], r[0] + r[1] + r[2] + r[3], o[0] + o[1] + o[2] + o[3]};
 }
 
 Jet::Drive Jet::driveFor(const Hold& h) const {
@@ -94,6 +95,8 @@ void Jet::tune(Column& c, double cover) {
     c.zp[k] = mode.strength / w * (1 - c.zz[k]);
     c.outX[k] = mode.fromVelocity;
     c.outZ[k] = mode.fromDisplacement;
+    c.openX[k] = mode.holesFromVelocity;
+    c.openZ[k] = mode.holesFromDisplacement;
   }
 }
 
@@ -140,7 +143,7 @@ double Jet::arriving(std::int64_t centre) const {
   return (a + b) + (c + d);
 }
 
-void Jet::run(const Hold& to, double* radiated, double* hole) {
+void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
   tune(columns[on], to.cover);
   if (changing()) tune(columns[1 - on], to.cover);
   shapeKernel(to);
@@ -201,11 +204,13 @@ void Jet::run(const Hold& to, double* radiated, double* hole) {
       const double part = 0.5 - 0.5 * std::cos(kPi * fade);
       sound.hole = last.hole + (sound.hole - last.hole) * part;
       sound.radiated = last.radiated + (sound.radiated - last.radiated) * part;
+      sound.open = last.open + (sound.open - last.open) * part;
       fade = std::min(fade + fadeStep, 1.0);
     }
     velocity = sound.hole;
     radiated[i] = sound.radiated;
     if (hole) hole[i] = velocity;
+    if (open) open[i] = sound.open;
     ++now;
     const auto at = static_cast<std::size_t>(now & (kMost - 1));
     past[at] = past[at + kMost] = static_cast<float>(velocity);

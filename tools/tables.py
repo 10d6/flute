@@ -87,6 +87,45 @@ def radiated(P, n, modes, rounds=60):
     return g[:len(a)], g[len(a):], float(e[k < 5000].max())
 
 
+def flows(P, n, f):
+    """The flow out of every open hole and out of the foot, for one unit out of the lips' hole, and how far each is from the lips (m).
+    As the research's radiation(), which adds only their powers; this keeps their phases."""
+    B = P.B; foot = B.B_FOOT; mm = 1e-3; holes = B.HOLES + foot[0]; X = [sum(h[0] for h in B.HEAD) + P.SLIDE]
+    for H in holes: X.append(X[-1] + H[1] * mm)
+    def back(p, u, x0, x1, r1=B.R_BORE, r2=B.R_BORE):
+        m = max(1, int(np.ceil((x1 - x0) / .04))); L = (x1 - x0) / m
+        for i in range(m)[::-1]:
+            c = B.cone(f, L, 2 * (r1 + (r2 - r1) * i / m), 2 * (r1 + (r2 - r1) * (i + 1) / m), B.breath(x0 + L * (i + .5))); p, u = c[0] * p + c[1] * u, c[2] * p + c[3] * u
+        return p, u
+    end = X[-1] + foot[1] * mm; u = np.ones_like(f, complex); p = B.z_rad(f, B.R_BORE, B.breath(end)); out = [(end, u)]
+    p, u = back(p, u, X[-1], end)
+    for H, s, x, before in list(zip(holes, B.FING[n], X[1:], X[:-1]))[::-1]:
+        za, Zs = B.hole_z(f, H, s == "O", B.breath(x)); p = p + za / 2 * u; q = p / Zs
+        if s == "O": out.append((x, q))
+        u = u + q; p = p + za / 2 * u; p, u = back(p, u, before, x)
+    x = X[0] - P.SLIDE; p, u = back(p, u, x, X[0], 9.9 * mm, 9.9 * mm)
+    for L, r1, r2 in B.HEAD[::-1]: p, u = back(p, u, x - L, x, r1, r2); x -= L
+    c = B.cone(f, B.CORK[0], 2 * B.CORK[1], 2 * B.CORK[2], B.breath(0)); u = u + p * c[2] / c[0]      # into the tube: out of the lips' hole is -u
+    q = np.array([-o[1] / u for o in out]); assert np.allclose(np.sqrt(1 + (np.abs(q)**2).sum(0)), B.radiation(f, B.FING[n], slide=P.SLIDE))
+    return np.array([o[0] for o in out]), q
+
+
+def from_holes(P, n, modes):
+    """The open holes and the foot as one source, for the microphones (src/model/Mics.h): where it is, and how much each
+    resonance's velocity and displacement add to it. Its strength is the average over all directions, its phase that of the average."""
+    a, w, Q = modes; f0 = P.F0[n]; k = np.arange(1, int(9000 / f0) + 1) * f0; played = (k[:, None] * 2 ** (np.linspace(-20, 20, 5) / 1200)).ravel()      # what the note excites
+    f = np.r_[np.arange(150., 9000, 5), played]; heavy = np.r_[np.full(len(f) - len(played), .1), 3 / (played / f0) ** .5]; s = 2j * np.pi * f[:, None]
+    A = a * s / (w**2 + s**2 + s * w / Q); Y = A.sum(1); x, q = flows(P, n, f)
+    first = np.abs(q[:, np.argmin(np.abs(f - f0))])**2; at = float(first @ x / first.sum())
+    c = np.linspace(-1, 1, 81); F = np.array([(q * np.exp(2j * np.pi * f / 343.4 * (x[:, None] - at) * v)).sum(0) for v in c])
+    H = np.sqrt((np.abs(F)**2).mean(0)) * np.exp(1j * np.angle(F.mean(0))); want = H * Y
+    W = heavy / (np.maximum(np.abs(H), .1) * np.abs(Y)) * np.where(f < 6000, 1, .4)
+    G = np.hstack([A, A * (w / s)]) * W[:, None]; M = np.vstack([G.real, G.imag]); m = M.shape[1]; b = want * W
+    g = np.linalg.lstsq(np.vstack([M, .1 * np.eye(m)]), np.concatenate([b.real, b.imag, np.zeros(m)]), rcond=None)[0]
+    got = np.hstack([A, A * (w / s)]) @ g; e = np.abs(got - want) / np.abs(Y); e = e[len(f) - len(played) + 2::5][k < 5000]
+    return at, g[:len(a)], g[len(a):], float(e.max())
+
+
 def play(P, n, s, seed):
     """A held note. It starts as the C++ flute's do, with breath noise and a swing of the jet at the note's own pitch; the research's own starts can't begin every note."""
     J = P.J; N = int(SECONDS * J.FS); t = np.arange(N) / J.FS; c = P.shape(n, s, N, wander=STILL); swing = t * P.F0[n] / 25
@@ -106,7 +145,8 @@ def note(job):
     path, n = job; P = research(path); D = P.load(os.path.join(path, "data/woodwind_model")); J, B = P.J, P.B
     (a, w, Q, error, _), rad = P.tube(n); bend = bends(P, n, w / 2 / np.pi); P._M[n] = (a, w, Q, error, bend)      # play() uses these too
     v_, z_, worst = radiated(P, n, (a, w, Q))
-    air = dict(midi=B.midi(n), name=n, worst=worst, modes=[tuple(map(float, m)) for m in zip(a, w / 2 / np.pi, Q, bend, v_, z_)])
+    at, hv, hz_, off = from_holes(P, n, (a, w, Q))
+    air = dict(midi=B.midi(n), name=n, worst=worst, at=at, off=off, modes=[tuple(map(float, m)) for m in zip(a, w / 2 / np.pi, Q, bend, v_, z_, hv, hz_)])
     rows, traces = [], {}
     for d, dyn in LOUD.items():
         s = held(P, n, d)
@@ -128,14 +168,15 @@ def header(airs, rows, P, D, commit):
          "// The air moves in the hole at the sum of x (m/s). What radiates is the sum of",
          "// fromVelocity x + fromDisplacement w z: the hole and the open tone holes together, as a velocity at the hole.",
          "struct Mode {", "  double strength, hz, q;", "  double bend;   // cents it moves when the lips cover the hole 100 % more",
-         "  double fromVelocity, fromDisplacement;", "};", "",
+         "  double fromVelocity, fromDisplacement;", "  double holesFromVelocity, holesFromDisplacement;   // the same for the open holes alone; the hole at the lips is the sum of x",
+         "};", "",
          f"inline constexpr int kMaxModes = {MAX_MODES};", "", "struct AirColumn {", "  int midi;                    // the note this fingering plays",
-         "  double distance, thickness;  // this note's own correction to the lips, as factors", "  int modeCount;", "  Mode modes[kMaxModes];", "};", "",
+         "  double distance, thickness;  // this note's own correction to the lips, as factors", "  double holesAt;              // m from the lips: where the open holes sound from", "  int modeCount;", "  Mode modes[kMaxModes];", "};", "",
          f"inline constexpr int kLowestNote = {airs[0]['midi']}, kHighestNote = {airs[-1]['midi']};", "",
          f"inline constexpr AirColumn kAirColumns[{len(airs)}] = {{"]
     for b in airs:
         if len(b["modes"]) > MAX_MODES: sys.exit("raise MAX_MODES")
-        o += [f"  {{{b['midi']}, {', '.join(g(x) for x in P.NOTE.get(b['name'], (1, 1)))}, {len(b['modes'])}, {{   // {b['name']}"] + ["    " + row(m) + "," for m in b["modes"]] + ["  }},"]
+        o += [f"  {{{b['midi']}, {', '.join(g(x) for x in P.NOTE.get(b['name'], (1, 1)))}, {b['at']:.4f}, {len(b['modes'])}, {{   // {b['name']}"] + ["    " + row(m) + "," for m in b["modes"]] + ["  }},"]
     V, W = VIBRATO, D["wander"]
     line = lambda v: "{" + ", ".join(row(x) for x in v) + "}"
     o += ["};", "", "// The jet.", f"inline constexpr double kAirDensity = {g(J.RHO)};        // kg/m3", f"inline constexpr double kHoleArea = {g(J.S_OPEN)};    // m2, what the lips leave open",
@@ -181,6 +222,7 @@ def make(path):
     commit = subprocess.run(["git", "-C", path, "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
     P = research(path); D = P.load(os.path.join(path, "data/woodwind_model")); D["path"] = path
     with Pool(os.cpu_count()) as pool: R = pool.map(note, [(path, n) for n in P.NOTES], 1)
+    print("the holes alone, at harmonics below 5 kHz: off by %.2f of the lips' own at worst, median of the notes' worst %.2f" % (max(r[0]["off"] for r in R), np.median([r[0]["off"] for r in R])))
     print("radiation at harmonics below 5 kHz: worst error %.1f dB, median of the notes' worst %.1f" % (max(r[0]["worst"] for r in R), np.median([r[0]["worst"] for r in R])))
     rows = [r for _, q, _ in R for r in q]; T = {k: v for _, _, t in R for k, v in t.items()}
     head = f"# generated by tools/tables.py from instrument-research {commit}\n"

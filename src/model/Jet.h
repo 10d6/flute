@@ -39,8 +39,9 @@ class Jet {
   void setNudge(double hz) { nudgeStep = 2 * kPi * hz / rate; }   // the note, for Hold::nudge
 
   // One step, ending with these settings. `radiated` gets stepSize() samples:
-  // the sound's source, as a velocity at the hole (m/s). `hole`, if given, the velocity there.
-  void run(const Hold& to, double* radiated, double* hole = nullptr);
+  // the sound's source, as a velocity at the hole (m/s). If given, `hole` gets the velocity there and
+  // `open` what leaves by the open holes and the foot.
+  void run(const Hold& to, double* radiated, double* hole = nullptr, double* open = nullptr);
 
   // Kinetic energy of a kind, for telling when it has rung out.
   double energy() const;
@@ -65,9 +66,9 @@ class Jet {
   using Bank = std::array<double, kSlots>;
   struct Column {
     void begin(const AirColumn& column, double ratio);
-    struct Sound { double hole, radiated; };
+    struct Sound { double hole, radiated, open; };
     Sound step(double pressure);
-    alignas(16) Bank xx{}, xz{}, xp{}, zx{}, zz{}, zp{}, x{}, z{}, outX{}, outZ{};
+    alignas(16) Bank xx{}, xz{}, xp{}, zx{}, zz{}, zp{}, x{}, z{}, outX{}, outZ{}, openX{}, openZ{};
     const AirColumn* air = nullptr;
     int slots = 0;
     double ratio = 1, tunedCover = 1e9, tunedRatio = 0;

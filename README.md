@@ -33,6 +33,14 @@ its depth yourself, route aftertouch to *Vibrato* in the modulation matrix.
 is flutter-tongue, for the *Length* you set. **Overblow** turns the air jet: hold a
 low note and it climbs through its harmonics. Route aftertouch to it to play them.
 
+**Mics:** two microphones stand around the player. A flute sounds from the lips and from
+its open holes at once, so where they stand changes which harmonics they hear. At an
+*Angle* of about 12 they are square to the flute: low notes are pure and hollow. Off the far end (-78)
+or the head's side (90) the sound is brighter and thinner. The default (-30) is balanced. *Aim* moves them along the
+flute, from the lips to the foot, and *Distance* brings the room in.
+
+**Room:** *Amount* sets how much of it there is at 1.5 m.
+
 ## Building
 
 ```

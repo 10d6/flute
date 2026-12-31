@@ -1,14 +1,59 @@
 {
-  "patch": "init",
-  "params": {"air": 300, "puff": 100, "attack": 0, "attack.vel": 0},
-  "length": 3.4,
-  "events": [
-    {"t": 0.0, "on": 62, "vel": 80},
-    {"t": 0.8, "off": 62},
-    {"t": 1.0, "on": 74, "vel": 80},
-    {"t": 1.8, "off": 74},
-    {"t": 2.0, "on": 86, "vel": 80},
-    {"t": 2.8, "off": 86}
-  ],
-  "expect": { "soundBy": 0.15, "silentAfter": 3.1999999999999997, "peakBelow": -3, "levelAt": [{"t": 0.6, "above": -40}, {"t": 1.6, "above": -40}, {"t": 2.6, "above": -40}] }
+ "patch": "init",
+ "params": {
+  "air": 300,
+  "puff": 100,
+  "attack": 0,
+  "attack.vel": 0,
+  "room.on": 0
+ },
+ "length": 3.4,
+ "events": [
+  {
+   "t": 0.0,
+   "on": 62,
+   "vel": 80
+  },
+  {
+   "t": 0.8,
+   "off": 62
+  },
+  {
+   "t": 1.0,
+   "on": 74,
+   "vel": 80
+  },
+  {
+   "t": 1.8,
+   "off": 74
+  },
+  {
+   "t": 2.0,
+   "on": 86,
+   "vel": 80
+  },
+  {
+   "t": 2.8,
+   "off": 86
+  }
+ ],
+ "expect": {
+  "soundBy": 0.15,
+  "silentAfter": 3.1999999999999997,
+  "peakBelow": -3,
+  "levelAt": [
+   {
+    "t": 0.6,
+    "above": -40
+   },
+   {
+    "t": 1.6,
+    "above": -40
+   },
+   {
+    "t": 2.6,
+    "above": -40
+   }
+  ]
+ }
 }
