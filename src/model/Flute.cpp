@@ -134,9 +134,9 @@ void Flute::render(float* out, int frames) {
         jet.run(note.next(), source.data());
         used = 0;
         made = jet.stepSize();
-        // Rung out: 100 dB below a soft note. Ending here also keeps the
+        // Rung out: far below hearing. Ending here also keeps the
         // numbers from getting so small that they slow the processor down.
-        if (!note.blowing() && jet.energy() < 1e-10) alive = false;
+        if (!note.blowing() && jet.energy() < 1e-7) alive = false;
       }
       past[static_cast<std::size_t>(at)] = past[static_cast<std::size_t>(at + kHistory)] = static_cast<float>(source[static_cast<std::size_t>(used++)]);
       at = at + 1 == kHistory ? 0 : at + 1;

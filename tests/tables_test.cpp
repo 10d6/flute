@@ -57,9 +57,9 @@ int main(int argc, char** argv) {
   int rows = 0;
   while (std::getline(notes, line)) {
     int midi = 0;
-    char loudness[4] = "", start[12] = "";
+    char loudness[4] = "";
     double hz = 0;
-    if (std::sscanf(line.c_str(), "%d,%3[^,],%11[^,],%lf", &midi, loudness, start, &hz) != 4) continue;
+    if (std::sscanf(line.c_str(), "%d,%3[^,],%lf", &midi, loudness, &hz) != 3) continue;
     ++rows;
     const double cents = 1200 * std::log2(hz / (440 * std::exp2((midi - 69) / 12.0)));
     check(std::abs(cents) < 45, midi, "the reference is the right note");

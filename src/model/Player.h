@@ -41,20 +41,24 @@ struct Between {
 
 // ratio: the pitch over the fingering's own. The air column is scaled by it, and
 // the jet's speed with it, which keeps the jet's delay the same part of a period.
-inline Hold holdFor(const AirColumn& column, double loudness, double ratio = 1) {
-  const double f = nominalHz(column.midi), x = std::log2(f / 523.25);
+// range: other settings than the tables', for fitting.
+using Range = Setting[3][kRangePoints];
+inline Hold holdFor(const AirColumn& column, double loudness, double ratio = 1, const Range& range = kRange) {
+  const double f = nominalHz(column.midi);
+  const double x = static_cast<double>(column.midi - kLowestNote) / (kHighestNote - kLowestNote) * (kRangePoints - 1);
+  const int i = std::min(static_cast<int>(x), kRangePoints - 2);
   const Between mix(loudness);
-  const auto at = [&](Line Settings::* s) {
-    const Line &a = kSettings[mix.row].*s, &b = kSettings[mix.row + 1].*s;
-    return mix(a.atC5 + a.perOctave * x, b.atC5 + b.perOctave * x);
+  const auto at = [&](double Setting::* s) {
+    const auto on = [&](const Setting* row) { return row[i].*s + (row[i + 1].*s - row[i].*s) * (x - i); };
+    return mix(on(range[mix.row]), on(range[mix.row + 1]));
   };
   Hold h;
-  h.pressure = 0.8 * f * std::exp(at(&Settings::pressure)) * ratio * ratio;
-  h.distance = (1.8 + 100 / std::sqrt(f)) * 1e-3 * std::exp(at(&Settings::distance)) * column.distance;
-  h.thickness = 0.8e-3 * std::pow(262 / f, 0.25) * std::exp(at(&Settings::thickness)) * column.thickness;
-  h.offset = std::min(std::exp(at(&Settings::offset)), 1.4);
-  h.width = std::clamp(at(&Settings::width), 0.12, 1.0);
-  h.cover = std::clamp(at(&Settings::cover), -0.6, 1.2);
+  h.pressure = 0.8 * f * std::exp(at(&Setting::pressure)) * ratio * ratio;
+  h.distance = (1.8 + 100 / std::sqrt(f)) * 1e-3 * std::exp(at(&Setting::distance)) * column.distance;
+  h.thickness = 0.8e-3 * std::pow(262 / f, 0.25) * std::exp(at(&Setting::thickness)) * column.thickness;
+  h.offset = std::min(std::exp(at(&Setting::offset)), 1.4);
+  h.width = std::clamp(at(&Setting::width), 0.12, 1.0);
+  h.cover = std::clamp(at(&Setting::cover), -0.6, 1.2);
   return h;
 }
 
@@ -128,6 +132,7 @@ struct Style {
   double noise = 0;       // breath noise in the jet: 1 as in the research
   Vibrato vibrato{};
   const Tongue* shape = nullptr;   // instead of the tables' tongued start, for fitting
+  const Hold* hold = nullptr;      // instead of the tables' settings, for fitting; `moveTo` returns to those
 };
 
 // Pressure while it rises: the jet's speed goes as its root, so this is the square
@@ -146,7 +151,8 @@ struct Slur {
   double nudge, nudgePeriods;     // as in Tongue
   double least;                   // of that help, for the smallest step
 };
-inline constexpr Slur kSlur{0.015, 0.4, 0.012, 1.2, 20, 0.3};   // from a search over 42 slurs, most of them hard ones
+inline constexpr Slur kSlur{0.010, 0.04, 0.014, 1.2, 20, 0.84};   // from a search over 54 slurs, most of them hard ones, with
+                                                                 // less nudge than it asked for: 2 accents some notes by 5 dB
 
 // One note in time. `next` gives the settings at each step of the control rate.
 class Note {
@@ -156,7 +162,7 @@ class Note {
   void start(const AirColumn& column, double loudness, double ratio, const Style& style, std::uint32_t seed) {
     air = &column;
     f = nominalHz(column.midi) * ratio;
-    goal = now = holdFor(column, loudness, ratio);
+    goal = now = style.hold ? *style.hold : holdFor(column, loudness, ratio);
     left = 0;
     time = 0;
     stopping = sinceSlur = -1;

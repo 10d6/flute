@@ -5,7 +5,7 @@ hole of a computed Boehm flute. It is a synth built on
 [synthkit](https://github.com/10d6/synthkit), and runs in the browser and as a
 VST3 / AU plugin.
 
-**Status:** playable, slurred, tongued or several players at once, from C4 to C7.
+**Status:** playable, slurred, tongued or several players at once, from B3 to C7.
 A room is still to come: see [the plan](docs/PLAN.md).
 
 ## Playing it

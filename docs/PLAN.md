@@ -11,9 +11,9 @@ listening.
 | **2. The flute in C++** (done) | Jet, air column and radiation in `src/model/`, without synthkit | All 37 notes at pp, mf and ff match the references within limits set there; the sample rate is chosen; speed is measured natively and in the browser |
 | **3. First playable flute** (done) | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander. Tuning, from PR 5: every note in tune at mf, and a control for how far pitch follows loudness | It plays in the preview; every note stops. *Listening* |
 | **4. Slurs and legato** (done) | Starts that don't squeak, most of what PR 7 was for. Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
-| **5. Vibrato, bend, glide, tunings** (this one) | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3, and glide from PR 4 | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
-| **6. Tone: the second harmonic** | A better jet law, then a refit of every setting, with a B foot and the low B. The least certain PR (below) | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
-| **7. Evenness, and one set of rules** | One tongued start for all notes came with PR 4. Left: the eleven notes with their own lip settings, and how responsive the low notes are to play | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
+| **5. Vibrato, bend, glide, tunings** (done) | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3, and glide from PR 4 | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
+| **6. Tone: the second harmonic** (this one) | Every setting refitted as curves, with the published jet after all; a B foot and the low B | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
+| **7. How the low notes respond** | One set of rules for all notes came with PRs 4 and 6. Left: how easily the low notes play, if the owner finds them hard. May not be needed | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
 | **8. Air and techniques** | Breath noise as a control, breathed attacks, flutter-tongue, overblown harmonics. Notes above C7 if they work | Each is playable and none breaks ordinary notes |
 | **9. Room, page, presets** | synthkit's reverb and EQ, final layout, solo and section presets. In Poly each voice is another player, slightly different | Presets pass `--check` |
 | **10. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
@@ -64,15 +64,6 @@ to instrument-research.
 - Start from one setting for all loudnesses (breath ±25 %, opening ±15 %, cover
   ±15 %), as the research suggests, starting about 0.35 s into a tongued note.
 - How far pitch should follow loudness is a control since PR 3; choose its default by ear.
-
-### 6. Tone: the second harmonic
-- It is about 10 dB too weak on C4–B4 at mf. An 81-point search found no setting
-  that fixes it without spoiling something else.
-- Try in order: the discrete-vortex jet, a better embouchure, the jet's shape
-  across its width. Prototype in instrument-research, then port.
-- **Set a limit on this.** If none works, use a correction filter per note, as
-  the horn does for its tone, and move on.
-- A new jet means refitting everything, so give the research PR 1's lip-cover fix in the same pass.
 
 ## Why this order
 
@@ -219,6 +210,32 @@ written confirmation before a commercial release.
 - **Speed:** moving the lips all the time costs about a tenth: eight players at ff run at 4.5× real time in
   the browser, one at 19×.
 
+## Learned in PR 6
+
+- **The published jet can sound right; the settings couldn't.** The research concluded that no setting fixes the
+  second harmonic. That was along straight lines over three octaves, and with pitch as a goal. With every setting free,
+  single notes come within 0.8 dB (pp), 2.5 (mf) and 2.6 (ff) of the Iowa flute's harmonics, and freeing the jet's own constants
+  hardly helps (0.7, 2.0, 2.4). So no new jet law. Pitch no longer matters to the fit, because the player tunes every note.
+- **Curves of ten points at each loudness** (`tools/range.json`, `tools/fit_range.cpp`), fitted to harmonics smoothed over
+  neighbouring notes and a smooth run of levels, each note also having to hold with 15 % more and less breath.
+
+  | Second harmonic, model less Iowa (medians, dB) | pp | mf | ff |
+  |---|---|---|---|
+  | B3–B4, before → now | −5 → −3 | −11 → 0 | −5 → +1 |
+  | C5–B5 | 0 → +2 | −5 → +2 | −6 → 0 |
+  | C6–C7 | −2 → 0 | −9 → −1 | −7 → −5 |
+
+  All eight harmonics together are off by 3 to 5 dB, where it was 4 to 7. The real flute's neighbouring notes differ by 3 to 5.
+- **ff is louder than mf now,** by 1 to 2 dB (Iowa 2 to 4). No level step in a chromatic scale is over 2.1 dB, at any of five loudnesses.
+- **No note needs its own lip settings any more.** Eleven did.
+- **Loud low notes sit near the jump to the octave,** as on a real flute: that is what a strong second harmonic means.
+  Tongued, none jumps. Slurring down a step could tip one over, so slurs were fitted again and steps get nearly the
+  full nudge. 13 of 2268 slurs miss, half of them leaps up to G♯6 and B6 or so, and the accent on a new note is under 2.5 dB.
+- **Starts were fitted again:** no squeaks in 1026; 13 are late: B3 to D4, A4 and E6. Lowest notes: about 70 ms.
+- **B3** needed nothing special. The B foot's extra key is open for every other note.
+- **Still off:** the second harmonic at the very top when loud (−5 dB); the third on low notes (−5 to −6); F5 at ff has a fourth harmonic that comes and goes.
+- **For the research:** its guide's §6.1 and §4 ("81 settings") should say this.
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -228,3 +245,4 @@ written confirmation before a commercial release.
 | Research 3, vibrato and tongued scale | "I liked the sound of the last demo" | | This synth |
 | PR 3 | Low notes "very soft and breathy until they squeak loudly"; perhaps easier to play later. Note endings "sound fine" | The squeak is real: a wrong resonance, two octaves up, at the start of hard-tongued notes from C4 to G♯4. Soft and breathy is right for these notes | PR 4: new starts. How easily they play: PR 7 |
 | PR 4 | "I don't notice any issues" | | |
+| PR 5 | "sound good!" | | |
