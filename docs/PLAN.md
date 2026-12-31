@@ -12,9 +12,9 @@ listening.
 | **3. First playable flute** (done) | Separate tongued notes C4–C7, with releases. Loudness from breath (CC 2), expression (CC 11), mod wheel or a knob; velocity sets the tonguing. Wander. Tuning, from PR 5: every note in tune at mf, and a control for how far pitch follows loudness | It plays in the preview; every note stops. *Listening* |
 | **4. Slurs and legato** (done) | Starts that don't squeak, most of what PR 7 was for. Crossfade two air columns while the jet blows on. Legato becomes the default mode | Every slur up to an octave lands, at every loudness. *Listening* |
 | **5. Vibrato, bend, glide, tunings** (done) | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3, and glide from PR 4 | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
-| **6. Tone: the second harmonic** (this one) | Every setting refitted as curves, with the published jet after all; a B foot and the low B | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
+| **6. Tone: the second harmonic** (done) | Every setting refitted as curves, with the published jet after all; a B foot and the low B | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
 | **7. How the low notes respond** | One set of rules for all notes came with PRs 4 and 6. Left: how easily the low notes play, if the owner finds them hard. May not be needed | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
-| **8. Air and techniques** | Breath noise as a control, breathed attacks, flutter-tongue, overblown harmonics. Notes above C7 if they work | Each is playable and none breaks ordinary notes |
+| **8. Air and techniques** (this one) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, overblown harmonics. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
 | **9. Room, page, presets** | synthkit's reverb and EQ, final layout, solo and section presets. In Poly each voice is another player, slightly different | Presets pass `--check` |
 | **10. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
 
@@ -236,6 +236,24 @@ written confirmation before a commercial release.
 - **Still off:** the second harmonic at the very top when loud (−5 dB); the third on low notes (−5 to −6); F5 at ff has a fourth harmonic that comes and goes.
 - **For the research:** its guide's §6.1 and §4 ("81 settings") should say this.
 
+## Learned in PR 8
+
+- **The breath had the wrong colour.** Against the Iowa flute's noise between its harmonics, low notes had about 10 dB too much
+  above 2 kHz and 20 too little at 500 Hz to 1 kHz; high notes had too little everywhere. This may be some of what
+  the owner heard as "breathy" in PR 3. Now it has two parts, a rush and a hiss, each with its own curve in
+  `tools/range.json`. Medians over range and loudness are within 2.2 dB of the flute from 1 to 14 kHz; single cases are up to 10 off
+  (1 to 2 kHz on high notes). At 500 Hz to 1 kHz it is still about 9 dB short. At pp the recordings may include the room's own noise.
+- **Any amount of air works,** from none to four times.
+- **Breathed starts need the nudge more than tongued ones do.** It used to fade away with the tongue, and since PR 6 about one
+  breathed start in ten missed or stayed out. Now they are there after about 95 ms.
+- **High notes can't start slowly:** an octave-down or fifth-down sound takes hold first. So the slower rise of a breathed start is shorter for them.
+- **Flutter** cuts the breath 15 to 35 times a second and swings the level by up to about 10 dB. A little nudge has to stay on, or a cut note can come back as another.
+- **Overblown harmonics** are the jet of the note played on the tube of a lower one: as the 3rd harmonic,
+  15 notes speak on every start tried, G5 to A6; as the 4th, 13, B5 to B6. They sound close to the usual fingering, a few dB different and
+  a little airier. The 2nd is the usual fingering already.
+- **Loud E5** could split into two notes a fifth apart: its lips have their own small correction again, the only note that does.
+- **Vibrato on high notes** swings less in breath and more in the lips. Its loudness swing is still about 1.5 times the player's there, but the notes hold better: 226 of 228.
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -246,3 +264,4 @@ written confirmation before a commercial release.
 | PR 3 | Low notes "very soft and breathy until they squeak loudly"; perhaps easier to play later. Note endings "sound fine" | The squeak is real: a wrong resonance, two octaves up, at the start of hard-tongued notes from C4 to G♯4. Soft and breathy is right for these notes | PR 4: new starts. How easily they play: PR 7 |
 | PR 4 | "I don't notice any issues" | | |
 | PR 5 | "sound good!" | | |
+| PR 6 | "Sounds good" | | |

@@ -369,6 +369,57 @@ static void vibrato(double rate) {
   check(kept >= all - 4, "deep vibrato keeps the note");
 }
 
+// Breathed starts, any amount of air, flutter-tongue and overblown harmonics
+// all still play the right note.
+static void techniques(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  const auto count = [&](const char* name, double least, auto&& styleFor) {
+    int right = 0, all = 0;
+    std::string wrong;
+    for (int midi = kLowestNote; midi <= kHighestNote; ++midi)
+      for (double loudness : {0.0, 0.5, 1.0}) {
+        const Style style = styleFor(midi);
+        const auto x = play(f, rate, 1.1, midi, loudness, style, static_cast<std::uint32_t>(midi * 13 + 100 * loudness));
+        ++all;
+        if (steady(x, 0.6, rate, midi).right) ++right;
+        else wrong += " " + std::to_string(midi) + "@" + std::to_string(loudness).substr(0, 3);
+      }
+    std::printf("%s: %d of %d right; wrong:%s\n", name, right, all, wrong.c_str());
+    check(right >= least * all, std::string(name) + " plays the right notes");
+  };
+  count("breathed starts", 0.97, [](int) { return Style{0.02, 1, 1}; });
+  count("no air", 0.99, [](int) { return Style{1, 1, 0}; });
+  count("four times the air", 0.94, [](int) { return Style{1, 1, 4}; });
+  count("puffs", 0.96, [](int) { Style s{1, 1, 1}; s.puff = 1; return s; });
+  count("flutter", 0.96, [](int) { Style s{1, 1, 1}; s.flutter = {1, 25}; return s; });
+  count("3rd harmonics", 0.97, [](int m) { Style s{1, 1, 1}; s.harmonic = overblown(m, 3); return s; });
+  count("4th harmonics", 0.97, [](int m) { Style s{1, 1, 1}; s.harmonic = overblown(m, 4); return s; });
+  // In tune, and slurred from one to the next.
+  double worst = 0;
+  int landed = 0, slurred = 0;
+  for (int harmonic : {3, 4})
+    for (int midi = kLowestNote; midi < kHighestNote; ++midi) {
+      if (overblown(midi, harmonic) == 1) continue;
+      Style s{1, 0, 1};
+      s.harmonic = harmonic;
+      std::vector<float> x(static_cast<std::size_t>(1.1 * rate));
+      f.start(midi, 0.5, inTune(midi, 0.5, 1, harmonic), s, 3);
+      f.render(x.data(), static_cast<int>(x.size()));
+      const Heard h = steady(x, 0.6, rate, midi);
+      if (h.right) worst = std::max(worst, std::abs(1200 * std::log2(h.hz / nominalHz(midi))));
+      const int next = overblown(midi + 1, harmonic);
+      f.setHarmonic(next);
+      f.slurTo(midi + 1, 0.5, inTune(midi + 1, 0.5, 1, next));
+      f.render(x.data(), static_cast<int>(x.size()));
+      ++slurred;
+      if (steady(x, 0.2, rate, midi + 1).right) ++landed;
+    }
+  std::printf("harmonics: %.1f cents off at most; %d of %d slurred steps land\n", worst, landed, slurred);
+  check(worst < 8 && landed >= slurred - 1, "harmonics are in tune and slur");
+}
+
 static void ends(double rate) {
   const Radiation radiation(rate);
   Flute f;
@@ -407,6 +458,7 @@ int main(int argc, char** argv) {
   slurs(48000);
   tuning(48000);
   vibrato(48000);
+  techniques(48000);
   ends(48000);
   speed(48000);
   if (argc > 2) {   // the choice of rate, by hand

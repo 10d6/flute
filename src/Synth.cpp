@@ -35,6 +35,7 @@ struct Player : Voice {
   int playing = -1;             // which one has the note
   bool held = false, waiting = false, slurred = false;
   int target = 72;              // the key's note
+  int harmonic = 1;             // the note's own while it lasts
   int note = 72;                // the fingering: the nearest semitone to the key's pitch
   bool gliding = false;         // the fingers run through the notes on the way
   float velocity = 0;
@@ -44,6 +45,7 @@ struct Player : Voice {
 struct ConcertFlute : Synth {
   Param dynamics, velLoudness, attack, velAttack, release, steady, wander;
   Param vibratoDepth, vibratoRate, vibratoDelay;
+  Param air, puff, flutter, flutterRate, harmonic;
 
   void defineParams(ParamBuilder& b) override {
     dynamics = b.add("dynamics").name("Dynamics").range(0, 100).def(50).unit("%").smoothing(30).modulatable().group("Playing")
@@ -57,6 +59,11 @@ struct ConcertFlute : Synth {
     vibratoDepth = b.add("vibrato.depth").name("Vibrato").range(0, 150).def(60).unit("%").modulatable().group("Vibrato");
     vibratoRate = b.add("vibrato.rate").name("Vibrato Rate").range(3, 8).def(4.8).unit("Hz").modulatable().group("Vibrato");
     vibratoDelay = b.add("vibrato.delay").name("Vibrato Delay").range(0, 2).def(0.35).unit("s").group("Vibrato");
+    air = b.add("air").name("Air").range(0, 400).exp(2).def(100).unit("%").modulatable().group("Air");
+    puff = b.add("puff").name("Puff").range(0, 100).def(0).unit("%").modulatable().group("Air");
+    flutter = b.add("flutter").name("Flutter").range(0, 100).def(0).unit("%").modulatable().group("Techniques");
+    flutterRate = b.add("flutter.rate").name("Flutter Rate").range(15, 35).def(25).unit("Hz").modulatable().group("Techniques");
+    harmonic = b.add("harmonic").name("Harmonics").choices({"Off", "3rd", "4th"}).group("Techniques");
   }
 
   std::unique_ptr<Voice> makeVoice() override { return std::make_unique<Player>(*this); }
@@ -112,15 +119,23 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
   }
   const bool playable = note >= flute::kLowestNote && note <= flute::kHighestNote;
 
+  const int asked = ctx.choice(synth.harmonic);
+  if (waiting) harmonic = flute::overblown(note, asked ? asked + 2 : 1);
+
   // Scales, A4, bend, vibrato: the tube a little shorter or longer than the
   // fingering's. And the player's own tuning.
-  const double ratio = playable ? ctx.pitchHz() / flute::nominalHz(note) * flute::inTune(note, loudness, ctx.get(synth.steady) / 100) : 1;
+  const double ratio = playable ? ctx.pitchHz() / flute::nominalHz(note) * flute::inTune(note, loudness, ctx.get(synth.steady) / 100, harmonic) : 1;
 
   const flute::Vibrato vibrato{ctx.get(synth.vibratoDepth) / 100, ctx.get(synth.vibratoRate), ctx.get(synth.vibratoDelay)};
 
+  const flute::Flutter fluttering{ctx.get(synth.flutter) / 100, ctx.get(synth.flutterRate)};
+  const double noise = ctx.get(synth.air) / 100;
+
   if (waiting && slurred && playable) {
     waiting = slurred = false;
-    instruments[static_cast<std::size_t>(playing)].flute.slurTo(note, loudness, ratio);
+    auto& now = instruments[static_cast<std::size_t>(playing)].flute;
+    now.setHarmonic(harmonic);
+    now.slurTo(note, loudness, ratio);
   } else if (waiting) {
     waiting = slurred = false;
     if (playing >= 0) {   // the last note gives way
@@ -141,7 +156,10 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
       flute::Style style;
       style.tongue = a < 0.5 ? std::max(2 * a, 0.02) : 1 + 1.2 * (a - 0.5);   // breathed, as the research tongues, hard
       style.wander = ctx.get(synth.wander) / 100;
-      style.noise = 1;
+      style.noise = noise;
+      style.puff = ctx.get(synth.puff) / 100;
+      style.flutter = fluttering;
+      style.harmonic = harmonic;
       style.vibrato = vibrato;
       now.flute.start(note, loudness, ratio, style, static_cast<std::uint32_t>(rng().uniform() * 2147483648.0));
       now.gain = kOutputPerPascal;
@@ -150,8 +168,9 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
   } else if (playing >= 0) {
     auto& now = instruments[static_cast<std::size_t>(playing)].flute;
     now.moveTo(loudness, ratio, static_cast<double>(out.frames) / sampleRate);
-    now.setUnsteadiness(ctx.get(synth.wander) / 100, 1);
+    now.setUnsteadiness(ctx.get(synth.wander) / 100, noise);
     now.setVibrato(vibrato);
+    now.setFlutter(fluttering);
   }
   if (!held && playing >= 0) instruments[static_cast<std::size_t>(playing)].flute.stop(ctx.get(synth.release));
 

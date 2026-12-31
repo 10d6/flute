@@ -69,15 +69,23 @@ void Flute::prepare(const Radiation& r) {
   alive = false;
 }
 
+Flute::Fingered Flute::finger(int midi) const {
+  const int low = midi - (harmonic == 3 ? 19 : 24);
+  if (harmonic < 3 || low < kLowestNote) return {&kAirColumns[midi - kLowestNote], 1};
+  return {&kAirColumns[low - kLowestNote], nominalHz(midi) / (harmonic * nominalHz(low))};
+}
+
 void Flute::start(int midi, double loudness, double r, const Style& style, std::uint32_t seed) {
   if (midi < kLowestNote || midi > kHighestNote) return;
   const AirColumn& column = kAirColumns[midi - kLowestNote];
   ratio = ratioGoal = r;
   ratioSteps = 0;
-  fingering = midi;
   waiting = 0;
+  harmonic = style.harmonic;
+  const Fingered fingers = finger(midi);
+  scale = fingers.scale;
   note.start(column, loudness, r, style, seed);
-  jet.start(column, note.next(), r, seed ^ 0x5bd1e995u);
+  jet.start(*fingers.column, note.next(), r * scale, seed ^ 0x5bd1e995u);
   jet.setNoise(style.noise);
   jet.setNudge(nominalHz(midi) * r);
   past.fill(0);
@@ -95,13 +103,14 @@ void Flute::slurTo(int midi, double loudness, double r) {
     return;
   }
   const AirColumn& column = kAirColumns[midi - kLowestNote];
-  fingering = midi;
   waiting = 0;
+  const Fingered fingers = finger(midi);
+  scale = fingers.scale;
   ratio = ratioGoal = r;
   ratioSteps = 0;
   note.slurTo(column, loudness, r);
   jet.setNudge(nominalHz(midi) * r);
-  jet.change(column, r, kFingers);
+  jet.change(*fingers.column, r * scale, kFingers);
 }
 
 void Flute::moveTo(double loudness, double r, double seconds) {
@@ -129,7 +138,7 @@ void Flute::render(float* out, int frames) {
         if (waiting && !jet.changing()) slurTo(waiting, waitingLoudness, waitingRatio);
         if (ratioSteps > 0) {
           ratio += (ratioGoal - ratio) / ratioSteps--;
-          jet.setRatio(ratio);
+          jet.setRatio(ratio * scale);
         }
         jet.run(note.next(), source.data());
         used = 0;

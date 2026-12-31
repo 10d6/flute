@@ -51,7 +51,9 @@ class Flute {
   // While it sounds: reached over `seconds`. During a slur the lips finish that first.
   void moveTo(double loudness, double ratio, double seconds);
   void setUnsteadiness(double wander, double noise) { note.setWander(wander); jet.setNoise(noise); }
+  void setHarmonic(int h) { harmonic = h; }   // from the next slur on
   void setVibrato(const Vibrato& v) { note.setVibrato(v); }
+  void setFlutter(const Flutter& v) { note.setFlutter(v); }
   void stop(double seconds) { note.stop(seconds); }
   bool blowing() const { return note.blowing(); }
   // False once a stopped note has rung out, and before the first.
@@ -67,7 +69,13 @@ class Flute {
   Jet jet;
   double ratio = 1;
   int ratioSteps = 0;
-  int fingering = 0, waiting = 0;               // waiting: a note to slur to once the fingers are free
+  // The air column for a note, and how far to scale it. Overblown, it is a lower
+  // note's, and the note one of its harmonics.
+  struct Fingered { const AirColumn* column; double scale; };
+  Fingered finger(int midi) const;
+  int harmonic = 1;
+  double scale = 1;
+  int waiting = 0;                              //  a note to slur to once the fingers are free
   double waitingLoudness = 0, waitingRatio = 1;
   double ratioGoal = 1;
   bool alive = false;

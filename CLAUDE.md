@@ -22,7 +22,8 @@ to achieve, and what is already known. Update it in every PR.
 - How notes are held is in `tools/range.json` (ten points at pp, mf and ff), fitted by
   `tools/fit_range.cpp`; how they start is `STARTS` in `tools/tables.py`, from
   `tools/fit_starts.cpp`. After changing the jet or the air columns, fit the range,
-  then the starts, then check the slurs. Never pipe `tables.py` into `head`: it stops before writing.
+  then the starts, then check the slurs, and measure
+  `src/model/Harmonics.h` again with `tools/tune_harmonics.cpp`. Never pipe `tables.py` into `head`: it stops before writing.
 - `src/model/Tables.h` and `tests/reference/` are generated. Never edit them:
   change `tools/tables.py` and run it. It needs a checkout of
   10d6/instrument-research (private, so CI can't run it):

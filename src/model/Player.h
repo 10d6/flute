@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "Harmonics.h"
 #include "Tables.h"
 
 namespace flute {
@@ -24,6 +25,7 @@ struct Hold {
   double offset = 0.3;      // the jet's aim off the edge, in its half-widths
   double width = 0.8;       // the share of the hole's width it covers
   double cover = 0;         // how much more than usual the lips cover the hole
+  double rush = 0, hiss = 1;   // breath noise moving the jet, below and above about 1 kHz
   double nudge = 0;         // the jet swung at the note's own pitch, in its half-widths
 };
 
@@ -59,17 +61,28 @@ inline Hold holdFor(const AirColumn& column, double loudness, double ratio = 1, 
   h.offset = std::min(std::exp(at(&Setting::offset)), 1.4);
   h.width = std::clamp(at(&Setting::width), 0.12, 1.0);
   h.cover = std::clamp(at(&Setting::cover), -0.6, 1.2);
+  h.rush = std::exp(at(&Setting::rush));
+  h.hiss = std::exp(at(&Setting::hiss));
   return h;
 }
 
 // The player's tuning: a ratio for `start` and `moveTo` that puts a note in tune.
 // steady: 1 = at every loudness; 0 = at mf only, and flat when soft and sharp
 // when loud, as a flute does by itself.
-inline double inTune(int midi, double loudness, double steady) {
+// harmonic: 1, or the one `overblown` gives.
+inline double inTune(int midi, double loudness, double steady, int harmonic = 1) {
   const double* drift = kDrift[midi - kLowestNote];
   const Between mix(loudness);
   const double off = mix(drift[mix.row], drift[mix.row + 1]);
-  return std::exp2(-(drift[1] + steady * (off - drift[1])) / 1200);
+  const double middle = harmonic > 1 ? kHarmonicDrift[harmonic - 3][midi - kLowestNote] : drift[1];
+  return std::exp2(-(middle + steady * (off - drift[1])) / 1200);
+}
+
+// The harmonic a note is played as when the player asks for the 3rd or 4th:
+// that one where it speaks reliably, else 1, the usual fingering.
+inline int overblown(int midi, int harmonic) {
+  if (harmonic < 3 || harmonic > 4 || midi < kLowestNote || midi > kHighestNote) return 1;
+  return kHarmonicDrift[harmonic - 3][midi - kLowestNote] == kNone ? 1 : harmonic;
 }
 
 // Small repeatable random numbers.
@@ -125,12 +138,21 @@ struct Vibrato {
 };
 inline constexpr double kVibratoGrows = 0.35;
 
+// Flutter-tongue: a rolled r, which keeps cutting the breath.
+struct Flutter {
+  double depth = 0;       // 0 to 1
+  double rate = 25;       // Hz
+};
+
 // How a note is begun and held. The defaults are a machine's: nothing random.
 struct Style {
   double tongue = 1;      // 0 breathed, 1 as the research starts notes
   double wander = 0;      // slow unsteadiness: 1 as measured on the Iowa flute
   double noise = 0;       // breath noise in the jet: 1 as in the research
   Vibrato vibrato{};
+  Flutter flutter{};
+  double puff = 0;        // more breath noise as the note begins, 0 to 1
+  int harmonic = 1;       // 3 or 4: finger a lower note and overblow it to this harmonic (`overblown`)
   const Tongue* shape = nullptr;   // instead of the tables' tongued start, for fitting
   const Hold* hold = nullptr;      // instead of the tables' settings, for fitting; `moveTo` returns to those
 };
@@ -168,12 +190,15 @@ class Note {
     stopping = sinceSlur = -1;
     wander = style.wander;
     vibrato = style.vibrato;
+    flutter = style.flutter;
+    puff = style.puff;
     swingSize = swingFor(loudness);
     random.seed(seed);
     breath.start(kWanderHz, rate, random);
     lips.start(kWanderHz, rate, random);
     unevenRate.start(kUnevenHz, rate, random);
     unevenDepth.start(kUnevenHz, rate, random);
+    roll = 0;
     phase = random.uniform();   // players in a section don't swing together
 
     const auto logs = [](const Tongue& t) {
@@ -207,6 +232,7 @@ class Note {
   }
   void setWander(double w) { wander = w; }
   void setVibrato(const Vibrato& v) { vibrato = v; }
+  void setFlutter(const Flutter& v) { flutter = v; }
 
   // The breath falls away over `seconds`.
   void stop(double seconds) {
@@ -227,16 +253,18 @@ class Note {
     // A swing at the note's own pitch as the tongue lets go, so that the right
     // resonance gets going before a higher one can take over.
     const double swing = time * f / tongue.nudgePeriods;
-    h.nudge = tongue.nudgePeriods > 0 && swing < 1 ? amount * tongue.nudge * (0.5 - 0.5 * std::cos(2 * kPi * swing)) : 0;
+    h.nudge = tongue.nudgePeriods > 0 && swing < 1 ? std::max(amount, kLeastNudge) * tongue.nudge * (0.5 - 0.5 * std::cos(2 * kPi * swing)) : 0;
     if (sinceSlur >= 0) {
       const double t = sinceSlur * f / kSlur.nudgePeriods, e = sinceSlur / kSlur.easeTime;
       if (t < 1) h.nudge += leap * kSlur.nudge * (0.5 - 0.5 * std::cos(2 * kPi * t));
       if (e < 1) h.width *= 1 - leap * kSlur.ease * (0.5 - 0.5 * std::cos(2 * kPi * e));
       sinceSlur = t < 1 || e < 1 ? sinceSlur + 1 / rate : -1;
     }
-    // Breathed, the pressure comes up in a straight line over 30 ms, as in the research.
-    if (amount > 0) h.pressure *= risen(time * f / tongue.rise);
-    else h.pressure *= std::min(time / 0.03, 1.0);
+    // Without the tongue the breath comes up more slowly and the lips open into the note.
+    const double breathed = std::clamp(1 - amount, 0.0, 1.0);
+    const double low = std::min(1.0, 440 / f), opens = kBreathedOpens * low;   // high notes can't wait: a lower one would take hold
+    h.pressure *= risen(time / (tongue.rise / f + kBreathedRise * breathed * low));
+    if (time < opens) h.width *= 1 - kBreathedClosed * breathed * (0.5 + 0.5 * std::cos(kPi * time / opens));
     const double b = breath.next(random), l = lips.next(random);
     h.pressure *= std::max(0.0, 1 + wander * kWanderPressure * b);
     h.width = std::clamp(h.width * (1 + wander * kWanderWidth * l), 0.1, 1.0);
@@ -251,6 +279,23 @@ class Note {
     phase += vibrato.rate * (1 + kUnevenRate * faster) / rate;
     phase -= std::floor(phase);
 
+    if (flutter.depth > 0) {
+      // The tongue shuts quickly and opens more slowly. Air rushes past it.
+      const double shut = roll < 0.3 ? 0.5 - 0.5 * std::cos(kPi * roll / 0.3) : 0.5 + 0.5 * std::cos(kPi * (roll - 0.3) / 0.7);
+      h.pressure *= 1 - kFlutterPressure * flutter.depth * shut;
+      h.width *= 1 - kFlutterWidth * flutter.depth * shut;
+      h.nudge += kFlutterNudge * flutter.depth;   // or a cut note may come back as another
+      h.rush *= 1 + flutter.depth;
+      h.hiss *= 1 + flutter.depth;
+      roll += flutter.rate * (1 + kUnevenFlutter * faster) / rate;
+      roll -= std::floor(roll);
+    }
+    if (puff > 0 && time < 0.4) {
+      const double more = 1 + kPuff * puff * std::exp(-time / 0.045);
+      h.rush *= more;
+      h.hiss *= more;
+    }
+
     if (stopping >= 0) {
       // The lips close as the breath falls. With the breath alone the note holds
       // on, then drops out, and sags too far in pitch.
@@ -263,21 +308,28 @@ class Note {
     if (stopping >= 0) stopping += 1 / rate;
     if (left > 0) {
       const double k = 1.0 / left--;
-      for (auto v : {&Hold::pressure, &Hold::distance, &Hold::thickness, &Hold::offset, &Hold::width, &Hold::cover})
+      for (auto v : {&Hold::pressure, &Hold::distance, &Hold::thickness, &Hold::offset, &Hold::width, &Hold::cover, &Hold::rush, &Hold::hiss})
         now.*v += (goal.*v - now.*v) * k;
     }
     return h;
   }
 
  private:
-  static Swing swingFor(double loudness) {
+  // High notes swing less in breath and more in the lips' cover: the player's
+  // loudness swings less there, and the notes keep their footing.
+  Swing swingFor(double loudness) const {
     const Between mix(loudness);
     const Swing &a = kVibrato[mix.row], &b = kVibrato[mix.row + 1];
-    return {mix(a.pressure, b.pressure), mix(a.width, b.width), mix(a.cover, b.cover)};
+    const double high = std::clamp((air->midi - 80) / 16.0, 0.0, 1.0);
+    return {mix(a.pressure, b.pressure) * (1 - 0.45 * high), mix(a.width, b.width) * (1 - 0.3 * high), mix(a.cover, b.cover) * (1 + 0.4 * high)};
   }
 
   static constexpr double kWanderHz = 6;
   static constexpr double kUnevenHz = 2, kUnevenRate = 0.05, kUnevenDepth = 0.15;   // vibrato, rms, as fractions
+  static constexpr double kFlutterPressure = 0.6, kFlutterWidth = 0.9, kUnevenFlutter = 0.08, kFlutterNudge = 0.5;
+  static constexpr double kPuff = 5;
+  static constexpr double kLeastNudge = 1.3;
+  static constexpr double kBreathedRise = 0.02, kBreathedOpens = 0.16, kBreathedClosed = 0.4;   // s, s, a fraction
   static constexpr double kBreathLost = 0.85;   // by the end of a note, a fraction
   const AirColumn* air = nullptr;
   Hold now, goal;
@@ -287,6 +339,8 @@ class Note {
   Vibrato vibrato;
   Swing swingSize{};
   double phase = 0;
+  Flutter flutter;
+  double roll = 0, puff = 0;
   int left = 0;
   double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, leap = 0, amount = 1, wander = 0;
 };
