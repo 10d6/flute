@@ -14,9 +14,10 @@ listening.
 | **5. Vibrato, bend, glide, tunings** (done) | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3, and glide from PR 4 | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
 | **6. Tone: the second harmonic** (done) | Every setting refitted as curves, with the published jet after all; a B foot and the low B | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
 | **7. How the low notes respond** | One set of rules for all notes came with PRs 4 and 6. Left: how easily the low notes play, if the owner finds them hard. May not be needed | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
-| **8. Air and techniques** (this one) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, harmonics by turning the jet. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
-| **9. Room, page, presets** | synthkit's reverb and EQ, final layout, solo and section presets. In Poly each voice is another player, slightly different | Presets pass `--check` |
-| **10. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
+| **8. Air and techniques** (done) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, harmonics by turning the jet. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
+| **9. Mics and room** (this one) | A pair of modelled microphones after the horn's, hearing the lips and the open holes separately. synthkit's reverb and EQ; level with the horn | The mics match the full calculation; the default place keeps the approved tone. *Listening* |
+| **10. Players, presets, keyswitches** | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; more presets, some with *Overblow*; `links`; the page in order | A section sounds like several players. *Listening* |
+| **11. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
 
 Gaps found in synthkit become small PRs there. What is learned here goes back
 to instrument-research.
@@ -175,7 +176,7 @@ written confirmation before a commercial release.
 - **Low notes are much quieter than high ones,** by about 16 dB from C4 to F6. That is the real flute's
   balance; whether it plays well is for the ear.
 - **Browser speed** (Chromium, one cloud core): a phrase 19× real time, eight players at ff
-  5×. The horn managed 11 and 2.2. Eight at ff push the limiter by 4 dB. For PR 10.
+  5×. The horn managed 11 and 2.2. Eight at ff push the limiter by 4 dB. For PR 11.
 
 ## Learned in PR 4
 
@@ -261,6 +262,27 @@ written confirmation before a commercial release.
 - **Loud E5** could split into two notes a fifth apart: its lips have their own small correction again, the only note that does.
 - **Vibrato on high notes** swings less in breath and more in the lips. Its loudness swing is still about 1.5 times the player's there, but the notes hold better: 226 of 228.
 
+## Learned in PR 9
+
+- **The horn's microphones couldn't be copied.** A horn sounds from its bell; a flute from the lips' hole and the first open holes at once,
+  about half a wavelength apart, in step at the odd harmonics and opposed at the even ones. For the first octave both are about equally strong. So
+  the place decides which harmonics arrive: from square on to off the end, a low note's octave gains 23 dB or more on its fundamental (one mic, no room).
+- **How:** `tools/tables.py` gives every resonance two more weights, for what leaves by the holes, phases included (the research adds powers only), and
+  says where the holes are. Each player has microphones of its own (`Mics.h`), since every note's holes are somewhere else. A slur fades from one
+  place to the next; gliding there would bend the pitch.
+- **All open holes as one source** is within 0.8 dB of calculating each one (median over notes and directions, weighted by loudness; 90 % within 2.0). The C++ is 0.6 to 1.1 dB off that
+  calculation in front, up to 2.5 on the player's left. Quiet upper harmonics are off by 2 to 4 dB.
+- **The player's head** is a sphere with the lips' hole on it (`tools/mics.py`), solved exactly, not fitted. The body isn't there, nor the floor, and no measured
+  flute has been compared. The direction pattern of a real one (TU Berlin's database) can't be reached from here.
+- **The default,** 30 degrees to the player's right, 1.5 m, 0.5 m apart, changes the approved tone least of 96 places: about 2 dB rms over the
+  harmonics. One microphone alone changes it by 5.
+- **The room hears the flute as it always sounded,** the average over all directions, not what the mics hear.
+- **Breath:** close to the lips there is about 3 dB more of it than close to the foot, on four notes of five. A real microphone there would also catch the player's wind; this one doesn't.
+- **Level:** a line at the default settings is at -12 LUFS (the horn: -11.5). Places differ by 1 to 2 dB.
+- **Speed:** the mics and the second source cost about 15 % per flute; with the room's reverb one flute runs at 12× real time in the browser (18 before), eight at ff 3.3× (4.4). WebAssembly SIMD
+  gains under 10 %. For PR 11.
+- **synthkit:** a voice can't see its `MidiEvent::gain`, though a synth that feeds its own room needs it. Worked out here from what comes back.
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -273,3 +295,4 @@ written confirmation before a commercial release.
 | PR 5 | "sound good!" | | |
 | PR 6 | "Sounds good" | | |
 | PR 8 | "The breath sounds better - especially on the low notes." Attack, puff and air "are all useful". Flutter would only work briefly near the start of a note. Asked for harmonics by turning the air jet | | Flutter length; *Overblow* |
+| PR 8, *Overblow* | "Sounds good!" Next, something like the horn's mics | | PR 9 |

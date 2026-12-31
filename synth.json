@@ -19,5 +19,6 @@
     "sustainPedal": false,
     "counter": false,
     "echo": false
-  }
+  },
+  "categories": ["Solo"]
 }

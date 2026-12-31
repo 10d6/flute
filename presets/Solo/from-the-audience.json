@@ -1,0 +1,13 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "From the Audience",
+  "params": {
+    "mic.angle": 0,
+    "mic.elevation": -5,
+    "mic.distance": 6,
+    "mic.width": 80,
+    "room.amount": 45
+  }
+}

@@ -59,8 +59,12 @@ class Flute {
   // False once a stopped note has rung out, and before the first.
   bool sounding() const { return alive; }
 
-  // Pressure at 1.5 m, Pa.
-  void render(float* out, int frames);
+  // Pressure at 1.5 m, Pa: `whole`, what goes out on average over all directions. If given, also what comes
+  // from the hole at the lips and from the open holes, for the microphones (Mics.h).
+  void render(float* whole, int frames) { render(whole, nullptr, nullptr, frames); }
+  void render(float* whole, float* lips, float* open, int frames);
+  // How far the open holes are from the lips, m.
+  double holesAt() const { return kAirColumns[fingered - kLowestNote].holesAt; }
 
  private:
   static constexpr int kHistory = 256;          // more than 2 x kReach x kMostTimes + 1
@@ -75,12 +79,13 @@ class Flute {
   double waitingLoudness = 0, waitingRatio = 1;
   double ratioGoal = 1;
   bool alive = false;
-  std::array<double, Jet::kStep> source{};      // the jet's last step, and how much of it is used
+  static constexpr int kSounds = 3;             // whole, lips, open
+  std::array<std::array<double, Jet::kStep>, kSounds> source{};      // the jet's last step, and how much of it is used
   int used = 0, made = 0;
-  std::array<float, 2 * kHistory> past{};
+  std::array<std::array<float, 2 * kHistory>, kSounds> past{};
   int at = 0;
   struct HighPass { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, s1 = 0, s2 = 0; double process(double x); };
-  HighPass rumble[2];
+  HighPass rumble[kSounds][2];
 };
 
 }  // namespace flute

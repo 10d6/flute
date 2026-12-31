@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../src/model/Flute.h"
+#include "../src/model/Mics.h"
 
 using namespace flute;
 
@@ -448,6 +449,64 @@ static void overblowing(double rate) {
   check(fewest >= 3 && clean >= 0.97 * asked && back >= 0.95 * notes, "low notes overblow and come back");
 }
 
+// The microphones: the octave nearly cancels square to a low note's flute and is back
+// near its line; twice as far is half as loud; nothing clicks when they move or the holes change.
+static void mics(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  const std::size_t n = static_cast<std::size_t>(1.2 * rate);
+  std::vector<float> whole(n), lips(n), open(n), left(n), right(n);
+  const auto amp = [&](const std::vector<float>& x, double hz) {
+    const std::size_t a = static_cast<std::size_t>(0.6 * rate), m = static_cast<std::size_t>(0.5 * rate);
+    double c = 0, s = 0;
+    for (std::size_t i = 0; i < m; ++i) {
+      const double w = 0.5 - 0.5 * std::cos(2 * kPi * static_cast<double>(i) / static_cast<double>(m)), p = 2 * kPi * hz * static_cast<double>(i) / rate;
+      c += w * x[a + i] * std::cos(p);
+      s += w * x[a + i] * std::sin(p);
+    }
+    return std::sqrt(c * c + s * s);
+  };
+  double leastDrop = 99, far = 0;
+  for (int midi = kLowestNote; midi < 72; ++midi) {
+    Style s{1, 0, 0};
+    f.start(midi, 0.5, inTune(midi, 0.5, 1), s, 3);
+    f.render(whole.data(), lips.data(), open.data(), static_cast<int>(n));
+    const auto heard = [&](double angle, double height, double distance, double h) {
+      Mics m;
+      m.prepare(rate);
+      // Aimed at the middle between the lips and this note's holes: there "square to the flute" is exact.
+      m.place(View({angle, height, distance, 0.5 * f.holesAt() / View::kLength, 0}), f.holesAt());
+      m.process(lips.data(), open.data(), left.data(), right.data(), static_cast<int>(n));
+      return amp(left, h * nominalHz(midi));
+    };
+    const double square = heard(12, 0, 3, 2) / heard(12, 0, 3, 1), line = heard(-78, -12, 3, 2) / heard(-78, -12, 3, 1);
+    leastDrop = std::min(leastDrop, 20 * std::log10(line / square));
+    far = std::max(far, std::abs(20 * std::log10(heard(12, 0, 6, 1) / heard(12, 0, 3, 1)) + 6));
+  }
+  // A smooth sound through moving microphones and changing holes: anything high is a click.
+  std::vector<float> tone(n);
+  for (std::size_t i = 0; i < n; ++i) tone[i] = static_cast<float>(std::sin(2 * kPi * 440 * static_cast<double>(i) / rate));
+  const auto highs = [&](bool moving) {
+    Mics m;
+    m.prepare(rate);
+    for (std::size_t i = 0; i + 32 <= n; i += 32) {
+      const double t = static_cast<double>(i) / rate;
+      Place p;
+      if (moving) p.angle = 60 * std::sin(6 * t), p.distance = 1.5 + std::sin(5 * t), p.aim = 0.5 + 0.5 * std::sin(7 * t);
+      m.place(View(p), moving && std::fmod(t, 0.2) > 0.1 ? 0.27 : 0.6);
+      m.process(tone.data() + i, tone.data() + i, left.data() + i, right.data() + i, 32);
+    }
+    const auto s = spectrum(left.data() + static_cast<std::size_t>(0.3 * rate), static_cast<int>(0.8 * rate), 1 << 17);
+    double top = 0, all = 0;
+    for (std::size_t i = 0; i < s.size(); ++i) (static_cast<double>(i) * rate / (1 << 17) > 3000 ? top : all) += s[i] * s[i];
+    return std::sqrt(top / all);
+  };
+  const double clicks = highs(true);
+  std::printf("mics at %.0f Hz: the octave is at least %.0f dB up from square-on to end-on; twice as far within %.1f dB of half as loud; moving, highs at %.0e\n", rate, leastDrop, far, clicks);
+  check(leastDrop > 12 && far < 1 && clicks < 2e-3, "the microphones hear lips and holes");
+}
+
 static void ends(double rate) {
   const Radiation radiation(rate);
   Flute f;
@@ -488,6 +547,8 @@ int main(int argc, char** argv) {
   vibrato(48000);
   techniques(48000);
   overblowing(48000);
+  mics(48000);
+  mics(96000);
   ends(48000);
   speed(48000);
   if (argc > 2) {   // the choice of rate, by hand

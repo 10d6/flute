@@ -1,0 +1,15 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Smooth Studio",
+  "params": {
+    "mic.aim": 75,
+    "mic.angle": -45,
+    "mic.elevation": 35,
+    "mic.distance": 0.7,
+    "mic.width": 40,
+    "room.space": 1,
+    "room.amount": 28
+  }
+}

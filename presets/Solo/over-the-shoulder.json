@@ -1,0 +1,14 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Over the Shoulder",
+  "params": {
+    "mic.aim": 40,
+    "mic.angle": 180,
+    "mic.elevation": 45,
+    "mic.distance": 0.8,
+    "mic.width": 40,
+    "room.amount": 30
+  }
+}
