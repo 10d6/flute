@@ -15,9 +15,10 @@ listening.
 | **6. Tone: the second harmonic** (done) | Every setting refitted as curves, with the published jet after all; a B foot and the low B | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
 | **7. How the low notes respond** | One set of rules for all notes came with PRs 4 and 6. Left: how easily the low notes play, if the owner finds them hard. May not be needed | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
 | **8. Air and techniques** (done) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, harmonics by turning the jet. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
-| **9. Mics and room** (this one) | A pair of modelled microphones after the horn's, hearing the lips and the open holes separately. synthkit's reverb and EQ; level with the horn | The mics match the full calculation; the default place keeps the approved tone. *Listening* |
-| **10. Players, presets, keyswitches** | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; more presets, some with *Overblow*; `links`; the page in order | A section sounds like several players. *Listening* |
-| **11. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
+| **9. Mics and room** (done) | A pair of modelled microphones after the horn's, hearing the lips and the open holes separately. synthkit's reverb and EQ; level with the horn | The mics match the full calculation; the default place keeps the approved tone. *Listening* |
+| **10. Overtones and the player's lips** (this one) | After a blind test against the Iowa flute (8 of 8 told apart): the overtones it lacked, their slow drift, a vibrato that shifts the tone | A second blind test is harder. *Listening* |
+| **11. Players, presets, keyswitches** | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; more presets, some with *Overblow*; `links`; the page in order | A section sounds like several players. *Listening* |
+| **12. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
 
 Gaps found in synthkit become small PRs there. What is learned here goes back
 to instrument-research.
@@ -176,7 +177,7 @@ written confirmation before a commercial release.
 - **Low notes are much quieter than high ones,** by about 16 dB from C4 to F6. That is the real flute's
   balance; whether it plays well is for the ear.
 - **Browser speed** (Chromium, one cloud core): a phrase 19× real time, eight players at ff
-  5×. The horn managed 11 and 2.2. Eight at ff push the limiter by 4 dB. For PR 11.
+  5×. The horn managed 11 and 2.2. Eight at ff push the limiter by 4 dB. For PR 12.
 
 ## Learned in PR 4
 
@@ -280,7 +281,7 @@ written confirmation before a commercial release.
 - **Breath:** close to the lips there is about 3 dB more of it than close to the foot, on four notes of five. A real microphone there would also catch the player's wind; this one doesn't.
 - **Level:** a line at the default settings is at -12 LUFS (the horn: -11.5). Places differ by 1 to 2 dB.
 - **Speed:** the mics and the second source cost about 15 % per flute; with the room's reverb one flute runs at 12× real time in the browser (18 before), eight at ff 3.3× (4.4). WebAssembly SIMD
-  gains under 10 %. For PR 11.
+  gains under 10 %. For PR 12.
 - **synthkit:** a voice can't see its `MidiEvent::gain`, though a synth that feeds its own room needs it. Worked out here from what comes back.
 
 ## Listening log

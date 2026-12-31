@@ -51,7 +51,7 @@ class Jet {
   static constexpr int kLanes = 4, kSlots = (kMaxModes + kLanes - 1) / kLanes * kLanes;
 
   // What a sample needs from the settings.
-  struct Drive { double delay = 0, bend = 0, push = 0, aim = 0, nudge = 0, rush = 0, hiss = 0; };
+  struct Drive { double delay = 0, bend = 0, push = 0, aim = 0, nudge = 0, rush = 0, hiss = 0, edge = 0; };
   Drive driveFor(const Hold& h) const;
   struct Column;
   void tune(Column& c, double cover);
@@ -88,6 +88,10 @@ class Jet {
 
   Drive drive;
   double velocity = 0, pushed = 0, nudgePhase = 0;
+  // The jet's own sound at the edge: how sharply it switches there, against its push on the
+  // air column, and the corner of its two high-passes. Fitted with Hold::edge.
+  static constexpr double kEdgeSharpness = 4.5, kEdgeHz = 1830;
+  double edgeKeep = 0, edge1 = 0, edge2 = 0, flipped = 0;
   bool first = true;
   Random random;
   // Breath noise, both made from one white noise: the hiss is its running mean,

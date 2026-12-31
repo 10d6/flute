@@ -26,6 +26,7 @@ struct Hold {
   double cover = 0;         // how much more than usual the lips cover the hole
   double rush = 0, hiss = 1;   // breath noise moving the jet, below and above about 1 kHz
   double nudge = 0;         // the jet swung at the note's own pitch, in its half-widths
+  double edge = 0;          // the jet's own sound at the edge, on top of the tube's (Jet.cpp)
 };
 
 // Between the three rows of a table for pp, mf and ff. loudness: 0 = pp, 0.5 = mf, 1 = ff.
@@ -39,6 +40,11 @@ struct Between {
   int row;
   double part;
 };
+
+// Two notes need lips of their own when loud. Their fingering is nearly that of the note an octave down, and with the
+// curves' lips that one's third harmonic sounded along with them, a fifth up and as strong. Logarithms, but for the aim.
+struct OwnLips { int midi; double pressure, distance, thickness, aim, width; };
+inline constexpr OwnLips kOwnLips[] = {{76, -0.179, 0.050, 0.175, -0.296, 0.348}, {77, 0.009, 0.087, 0.223, -0.175, 0.108}};
 
 // ratio: the pitch over the fingering's own. The air column is scaled by it, and
 // the jet's speed with it, which keeps the jet's delay the same part of a period.
@@ -65,6 +71,17 @@ inline Hold holdFor(const AirColumn& column, double loudness, double ratio = 1, 
   h.cover = std::clamp(at(&Setting::cover), -0.6, 1.2);
   h.rush = std::exp(at(&Setting::rush));
   h.hiss = std::exp(at(&Setting::hiss));
+  for (const OwnLips& own : kOwnLips)
+    if (own.midi == column.midi && overblow == 0) {
+      const double part = std::clamp(2 * loudness, 0.0, 1.0);   // all of it from mf up
+      h.pressure *= std::exp(part * own.pressure);
+      h.distance *= std::exp(part * own.distance);
+      h.thickness *= std::exp(part * own.thickness);
+      h.offset += part * own.aim;
+      h.width = std::clamp(h.width * std::exp(part * own.width), 0.12, 1.0);
+    }
+  // Fitted to the harmonics of 227 Iowa notes, above 2 kHz mostly.
+  h.edge = std::exp(-8.13 - 0.2 * std::abs(2 * std::clamp(loudness, 0.0, 1.0) - 1) - 0.39 * (std::min(blown, 96.0) - 77) / 18);
   return h;
 }
 
@@ -103,13 +120,13 @@ class Random {
 // smoothly, less a slower copy so that it keeps returning to the middle.
 class Drift {
  public:
-  void start(double hz, double rate, Random& r) {
+  void start(double hz, double rate, Random& r, double lowest = 0.7) {
     step = hz / rate;
     at = r.uniform();
     from = r.normal();
     to = r.normal();
     slow = 0;
-    follow = 1 - std::exp(-2 * kPi * kLowest / rate);
+    follow = 1 - std::exp(-2 * kPi * lowest / rate);
   }
   double next(Random& r) {
     const double v = from + (to - from) * at * at * (3 - 2 * at);
@@ -124,7 +141,7 @@ class Drift {
   }
 
  private:
-  static constexpr double kLowest = 0.7, kLevel = 1.466;
+  static constexpr double kLevel = 1.466;
   double step = 0, at = 0, from = 0, to = 0, slow = 0, follow = 0;
 };
 
@@ -154,6 +171,7 @@ struct Style {
   Flutter flutter{};
   double puff = 0;        // more breath noise as the note begins, 0 to 1
   double overblow = 0;    // see holdFor
+  double overtones = 0;   // the jet's own sound at the edge: 1 as fitted to the Iowa flute
   const Tongue* shape = nullptr;   // instead of the tables' tongued start, for fitting
   const Hold* hold = nullptr;      // instead of the tables' settings, for fitting; `moveTo` returns to those
 };
@@ -177,6 +195,9 @@ struct Slur {
 inline constexpr Slur kSlur{0.010, 0.04, 0.014, 1.2, 20, 0.84};   // from a search over 54 slurs, most of them hard ones, with
                                                                  // less nudge than it asked for: 2 accents some notes by 5 dB
 
+// Free below 0, and never more than `most` above it.
+inline double kept(double x, double most) { return x > 0 ? most * std::tanh(x / most) : std::max(x, -4 * most); }
+
 // One note in time. `next` gives the settings at each step of the control rate.
 class Note {
  public:
@@ -190,16 +211,21 @@ class Note {
     left = 0;
     time = 0;
     stopping = sinceSlur = -1;
+    placed = 0;
     wander = style.wander;
     vibrato = style.vibrato;
     flutter = style.flutter;
     puff = style.puff;
+    overtones = style.overtones;
     swingSize = swingFor(loudness);
     random.seed(seed);
     breath.start(kWanderHz, rate, random);
     lips.start(kWanderHz, rate, random);
     unevenRate.start(kUnevenHz, rate, random);
     unevenDepth.start(kUnevenHz, rate, random);
+    aim.start(kLipsHz, rate, random, kLipsLowest);
+    reach.start(kLipsHz, rate, random, kLipsLowest);
+    unevenAim.start(kUnevenHz, rate, random);
     roll = 0;
     phase = random.uniform();   // players in a section don't swing together
 
@@ -227,18 +253,19 @@ class Note {
   void slurTo(const AirColumn& column, double loudness, double ratio) {
     const double apart = std::abs(column.midi - air->midi);
     leap = kSlur.least + (1 - kSlur.least) * std::clamp((apart - 1) / 11, 0.0, 1.0);
-    sinceSlur = 0;
+    sinceSlur = placed = 0;
     air = &column;
     f = nominalHz(column.midi) * ratio;
     moveTo(loudness, ratio, kSlur.lips);
   }
   void setWander(double w) { wander = w; }
   void setVibrato(const Vibrato& v) { vibrato = v; }
+  void setOvertones(double v) { overtones = v; }
   void setFlutter(const Flutter& v) { flutter = v; }
   void setOverblow(double v) { overblow = v; }   // from the next moveTo or slur
   // The slur's help without a slur: the player makes sure of the note.
   void steer() {
-    if (sinceSlur < 0) sinceSlur = 0, leap = 1;
+    if (sinceSlur < 0) sinceSlur = placed = 0, leap = 1;
   }
 
   // The breath falls away over `seconds`.
@@ -251,6 +278,7 @@ class Note {
 
   Hold next() {
     Hold h = now;
+    h.edge *= overtones;
     const double held = tongue.held / f, off = amount * (0.5 + 0.5 * std::cos(kPi * std::clamp((time - 0.5 * held) / held, 0.0, 1.0)));
     if (off != 0) {
       h.pressure *= std::exp(tongue.pressure * off);
@@ -275,14 +303,29 @@ class Note {
     const double b = breath.next(random), l = lips.next(random);
     h.pressure *= std::max(0.0, 1 + wander * kWanderPressure * b);
     h.width = std::clamp(h.width * (1 + wander * kWanderWidth * l), 0.1, 1.0);
+    // The lips never quite keep still: the jet's aim and its length move slowly, and
+    // the overtones come and go with them while the note itself hardly changes.
+    const double less = 1 - kHighLess * std::clamp((air->midi - 60) / 24.0, 0.0, 1.0);   // high notes answer more to it
+    // A player places them with care for every new note, and only then lets them go.
+    const double x = std::clamp((placed - 0.05) / 0.3, 0.0, 1.0), free = x * x * (3 - 2 * x);
+    placed += 1 / rate;
+    double aims = wander * kLipsAim * free * aim.next(random), reaches = wander * kLipsReach * less * free * reach.next(random);
     const double grown = std::clamp((time - vibrato.delay) / kVibratoGrows, 0.0, 1.0);
-    const double faster = unevenRate.next(random), deeper = unevenDepth.next(random);
+    const double faster = unevenRate.next(random), deeper = unevenDepth.next(random), unevenAimed = unevenAim.next(random);
     if (vibrato.depth > 0 && grown > 0) {
       const double a = std::max(vibrato.depth * grown * (1 + kUnevenDepth * deeper), 0.0) * std::sin(2 * kPi * phase);
       h.pressure *= std::max(1 + swingSize.pressure * a, 0.1);
       h.width = std::clamp(h.width * (1 + swingSize.width * a), 0.1, 1.0);
       h.cover -= swingSize.cover * a;
+      // The lips roll with it, not to the same spot each time.
+      const double rolled = free * kMostRolled * std::tanh((a + vibrato.depth * grown * kUnevenAim * unevenAimed) / kMostRolled);
+      aims += kVibratoAim * rolled;
+      reaches += kVibratoReach * less * rolled;
     }
+    // One way there is room. The other way, off the edge or too close to it, a loud note soon
+    // collapses (at 0.2 or 4 %, some by 20 dB and more), so a player keeps clear of that.
+    h.offset += kept(aims, kMostAim);
+    h.distance *= std::exp(-kept(-reaches, kLeastReach));
     phase += vibrato.rate * (1 + kUnevenRate * faster) / rate;
     phase -= std::floor(phase);
 
@@ -317,7 +360,7 @@ class Note {
     if (stopping >= 0) stopping += 1 / rate;
     if (left > 0) {
       const double k = 1.0 / left--;
-      for (auto v : {&Hold::pressure, &Hold::distance, &Hold::thickness, &Hold::offset, &Hold::width, &Hold::cover, &Hold::rush, &Hold::hiss})
+      for (auto v : {&Hold::pressure, &Hold::distance, &Hold::thickness, &Hold::offset, &Hold::width, &Hold::cover, &Hold::rush, &Hold::hiss, &Hold::edge})
         now.*v += (goal.*v - now.*v) * k;
     }
     return h;
@@ -335,6 +378,10 @@ class Note {
 
   static constexpr double kWanderHz = 6;
   static constexpr double kUnevenHz = 2, kUnevenRate = 0.05, kUnevenDepth = 0.15;   // vibrato, rms, as fractions
+  // Slow movement of the lips, and their part in the vibrato. Set so that the overtones of notes across the range drift, and
+  // swing with the vibrato, about as far as the Iowa flute's.
+  static constexpr double kLipsHz = 2.5, kLipsLowest = 0.25, kLipsAim = 0.1, kLipsReach = 0.02, kHighLess = 0.45;   // Hz, Hz, half-widths of the jet, a fraction (both rms)
+  static constexpr double kVibratoAim = 0.08, kVibratoReach = 0.045, kUnevenAim = 0.9, kMostRolled = 1.5, kMostAim = 0.07, kLeastReach = 0.02;
   static constexpr double kFlutterPressure = 0.6, kFlutterWidth = 0.9, kUnevenFlutter = 0.08, kFlutterNudge = 0.5;
   static constexpr double kPuff = 5;
   static constexpr double kLeastNudge = 1.3;
@@ -344,14 +391,14 @@ class Note {
   Hold now, goal;
   Tongue tongue{};    // pressure, distance and thickness as logarithms
   Random random;
-  Drift breath, lips, unevenRate, unevenDepth;
+  Drift breath, lips, unevenRate, unevenDepth, aim, reach, unevenAim;
   Vibrato vibrato;
   Swing swingSize{};
   double phase = 0;
   Flutter flutter;
-  double roll = 0, puff = 0, overblow = 0;
+  double roll = 0, puff = 0, overblow = 0, overtones = 0;
   int left = 0;
-  double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, leap = 0, amount = 1, wander = 0;
+  double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, placed = 0, leap = 0, amount = 1, wander = 0;
 };
 
 }  // namespace flute

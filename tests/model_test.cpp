@@ -449,6 +449,84 @@ static void overblowing(double rate) {
   check(fewest >= 3 && clean >= 0.97 * asked && back >= 0.95 * notes, "low notes overblow and come back");
 }
 
+// No second note along with the one played: nothing strong halfway between its harmonics.
+static void alone(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  int all = 0, split = 0;
+  double worst = -99;
+  for (int midi = kLowestNote; midi <= kHighestNote; ++midi)
+    for (double loudness : {0.0, 0.25, 0.5, 0.75, 1.0})
+      for (std::uint32_t seed = 0; seed < 4; ++seed) {
+        Style s{seed == 3 ? 0.4 : 1.0, 1, 1};
+        s.vibrato.depth = seed % 2 ? 0.7 : 0;
+        const auto x = play(f, rate, 1.2, midi, loudness, s, seed * 57 + static_cast<std::uint32_t>(midi));
+        const double hz = nominalHz(midi), df = rate / (1 << 16);
+        double most = -99;
+        for (double from : {0.3, 0.6, 0.9}) {
+          const auto sp = spectrum(x.data() + static_cast<std::size_t>(from * rate), static_cast<int>(0.28 * rate), 1 << 16);
+          const auto top = [&](double at) {
+            return *std::max_element(sp.begin() + static_cast<std::ptrdiff_t>(at * 0.97 / df), sp.begin() + static_cast<std::ptrdiff_t>(at * 1.03 / df));
+          };
+          most = std::max(most, 20 * std::log10(std::max({top(0.5 * hz), top(1.5 * hz), top(2.5 * hz)}) / std::max({top(hz), top(2 * hz), top(3 * hz)})));
+        }
+        ++all;
+        worst = std::max(worst, most);
+        if (most > -15) {
+          ++split;
+          std::printf("  %d at %.2f: another note at %.0f dB\n", midi, loudness, most);
+        }
+      }
+  std::printf("alone: %d of %d with a second note, the strongest %.0f dB\n", split, all, worst);
+  check(split == 0, "one note at a time");
+}
+
+// A held note wanders in its overtones but never sinks: the lips keep clear of where a loud note collapses.
+// The jet's own sound at the edge adds to the high harmonics and leaves the note's pitch and strength alone.
+static void held(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  double deepest = 0, least = 99, most = 0;
+  int sunk = 0, all = 0;
+  for (int midi = kLowestNote; midi <= kHighestNote; ++midi)
+    for (double loudness : {0.0, 0.5, 1.0}) {
+      Style s{1, 1, 1};
+      s.vibrato.depth = 0.7;
+      const auto x = play(f, rate, 8, midi, loudness, s, static_cast<std::uint32_t>(midi));
+      std::vector<double> level;
+      const int w = static_cast<int>(0.1 * rate);
+      for (int i = static_cast<int>(0.4 * rate); i + w <= static_cast<int>(x.size()); i += w) {
+        double sum = 0;
+        for (int k = 0; k < w; ++k) sum += static_cast<double>(x[static_cast<std::size_t>(i + k)]) * x[static_cast<std::size_t>(i + k)];
+        level.push_back(10 * std::log10(sum / w + 1e-20));
+      }
+      const double middle = median(level), dip = middle - *std::min_element(level.begin(), level.end());
+      deepest = std::max(deepest, dip);
+      ++all;
+      if (dip > 8) {
+        ++sunk;
+        std::printf("  %d at %.1f sinks by %.0f dB\n", midi, loudness, dip);
+      }
+      if (loudness == 0.5 && midi >= 65) {
+        Style plain{1, 0, 0}, edged{1, 0, 0};
+        edged.overtones = 1;
+        const auto a = play(f, rate, 0.8, midi, loudness, plain, 5), b = play(f, rate, 0.8, midi, loudness, edged, 5);
+        const auto part = [&](const std::vector<float>& y, double lo, double hi) {
+          const auto sp = spectrum(y.data() + static_cast<std::size_t>(0.4 * rate), static_cast<int>(0.35 * rate), 1 << 16);
+          double sum = 0;
+          for (auto i = static_cast<std::size_t>(lo / rate * (1 << 16)); i < static_cast<std::size_t>(hi / rate * (1 << 16)); ++i) sum += sp[i] * sp[i];
+          return 10 * std::log10(sum);
+        };
+        least = std::min(least, part(b, 5000, 9000) - part(a, 5000, 9000));
+        most = std::max(most, std::abs(part(b, 100, 1.5 * nominalHz(midi)) - part(a, 100, 1.5 * nominalHz(midi))));
+      }
+    }
+  std::printf("held for 8 s with vibrato: %d of %d sink, the deepest dip %.1f dB; the edge's own sound: %+.1f dB or more at 5 to 9 kHz, the note itself within %.2f dB\n", sunk, all, deepest, least, most);
+  check(sunk <= 1 && most < 0.5, "held notes don't sink");
+}
+
 // The microphones: the octave nearly cancels square to a low note's flute and is back
 // near its line; twice as far is half as loud; nothing clicks when they move or the holes change.
 static void mics(double rate) {
@@ -547,6 +625,8 @@ int main(int argc, char** argv) {
   vibrato(48000);
   techniques(48000);
   overblowing(48000);
+  held(48000);
+  alone(48000);
   mics(48000);
   mics(96000);
   ends(48000);

@@ -10,6 +10,7 @@ void Jet::setRate(double r) {
   // White noise of size 1 comes out of the two low-passes at about this size.
   const double g = 1 - rushKeep, k2 = rushKeep * rushKeep;
   rushScale = 1 / std::sqrt(g * g * g * g * (1 + k2) / ((1 - k2) * (1 - k2) * (1 - k2)));
+  edgeKeep = 1 - std::exp(-2 * kPi * kEdgeHz / r);
   puffCount = std::clamp(static_cast<int>(std::lround(12 * r / 176400)), 1, static_cast<int>(puffs.size()));
 }
 
@@ -21,7 +22,7 @@ void Jet::start(const AirColumn& column, const Hold& hold, double r, std::uint32
   puffs.fill(0);
   puffAt = 0;
   rush1 = rush2 = rushLow = 0;
-  puffSum = nudgePhase = velocity = pushed = lastArrived = 0;
+  edge1 = edge2 = flipped = puffSum = nudgePhase = velocity = pushed = lastArrived = 0;
   now = 0;
   lastCentre = -1;
   first = true;
@@ -72,6 +73,7 @@ Jet::Drive Jet::driveFor(const Hold& h) const {
   d.nudge = h.nudge;
   d.rush = h.rush;
   d.hiss = h.hiss;
+  d.edge = h.edge;
   return d;
 }
 
@@ -151,7 +153,7 @@ void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
   const double part = 1.0 / step;
   const Drive slope{(goal.delay - drive.delay) * part, (goal.bend - drive.bend) * part, (goal.push - drive.push) * part,
                     (goal.aim - drive.aim) * part, (goal.nudge - drive.nudge) * part,
-                    (goal.rush - drive.rush) * part, (goal.hiss - drive.hiss) * part};
+                    (goal.rush - drive.rush) * part, (goal.hiss - drive.hiss) * part, (goal.edge - drive.edge) * part};
   const bool nudged = goal.nudge != 0 || drive.nudge != 0;
   const double loss = 0.5 * kAirDensity / (kVortexLoss * kVortexLoss), breath = kBreathNoise / kJetHalfWidth * noise, puffScale = 1 / std::sqrt(static_cast<double>(puffCount));
 
@@ -160,6 +162,7 @@ void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
     drive.bend += slope.bend;
     drive.push += slope.push;
     drive.aim += slope.aim;
+    drive.edge += slope.edge;
 
     // What left the lips `delay` ago, between two samples. The second of them
     // is the first of the next sample's, so only one is new each time.
@@ -193,7 +196,6 @@ void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
 
     const double push = drive.push * std::tanh(bent - drive.aim);
     double p = first ? 0 : push - pushed;
-    first = false;
     pushed = push;
     p -= loss * velocity * std::abs(velocity);
 
@@ -208,8 +210,18 @@ void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
       fade = std::min(fade + fadeStep, 1.0);
     }
     velocity = sound.hole;
-    radiated[i] = sound.radiated;
-    if (hole) hole[i] = velocity;
+    // The jet switching sides of the edge is heard by itself too, at the lips. It switches
+    // more sharply than its push on the air column shows, so this has the overtones
+    // that the tube's resonances leave out. It drives nothing.
+    const double flips = drive.push * std::tanh(kEdgeSharpness * (bent - drive.aim)), change = first ? 0 : flips - flipped;
+    flipped = flips;
+    edge1 += (change - edge1) * edgeKeep;
+    const double once = change - edge1;
+    edge2 += (once - edge2) * edgeKeep;
+    const double direct = drive.edge * (once - edge2);
+    first = false;
+    radiated[i] = sound.radiated - direct;
+    if (hole) hole[i] = velocity - direct;
     if (open) open[i] = sound.open;
     ++now;
     const auto at = static_cast<std::size_t>(now & (kMost - 1));

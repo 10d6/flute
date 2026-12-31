@@ -10,7 +10,8 @@
     ] },
     { "title": "Player", "controls": [
       { "param": "steady", "label": "Tuning", "info": "A flute goes flat when soft and sharp when loud. At 100% the player corrects all of it, at 0% none. Every note is in tune at mf either way." },
-      { "param": "wander", "info": "Slow unsteadiness of the breath and lips. 100% is what was measured on a real flute, 0 is a machine." }
+      { "param": "wander", "info": "Slow unsteadiness of the breath and lips. The overtones drift in and out with it. 100% is about what was measured on a real flute, 0 is a machine." },
+      { "param": "overtones", "info": "The jet's own sound at the edge, which carries most of the high overtones. 100% matches a real flute, less is rounder, more is brighter and edgier." }
     ] },
     { "title": "Vibrato", "controls": [
       { "param": "vibrato.depth", "label": "Depth", "size": "large", "info": "Breath and lips swing together, so loudness and tone pulse along with the pitch. 100% is as deep as was measured on a real flute. Louder notes swing wider." },

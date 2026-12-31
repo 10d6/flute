@@ -48,7 +48,7 @@ struct Player : Voice {
 };
 
 struct ConcertFlute : Synth {
-  Param dynamics, velLoudness, attack, velAttack, release, steady, wander;
+  Param dynamics, velLoudness, attack, velAttack, release, steady, wander, overtones;
   Param vibratoDepth, vibratoRate, vibratoDelay;
   Param air, puff, flutter, flutterRate, flutterLength, overblow;
   Param micOn, micAim, micAngle, micHeight, micDistance, micWidth, sway, seat;
@@ -64,7 +64,8 @@ struct ConcertFlute : Synth {
     release = b.add("release").name("Release").range(0.05, 0.8).log().def(0.12).unit("s").group("Playing");
     steady = b.add("steady").name("Pitch Correction").range(0, 100).def(50).unit("%").group("Player");
     wander = b.add("wander").name("Wander").range(0, 200).def(100).unit("%").modulatable().group("Player");
-    vibratoDepth = b.add("vibrato.depth").name("Vibrato").range(0, 150).def(60).unit("%").modulatable().group("Vibrato");
+    overtones = b.add("overtones").name("Overtones").range(0, 300).def(100).unit("%").modulatable().group("Player");
+    vibratoDepth = b.add("vibrato.depth").name("Vibrato").range(0, 150).def(70).unit("%").modulatable().group("Vibrato");
     vibratoRate = b.add("vibrato.rate").name("Vibrato Rate").range(3, 8).def(4.8).unit("Hz").modulatable().group("Vibrato");
     vibratoDelay = b.add("vibrato.delay").name("Vibrato Delay").range(0, 2).def(0.35).unit("s").group("Vibrato");
     air = b.add("air").name("Air").range(0, 400).exp(2).def(100).unit("%").modulatable().group("Air");
@@ -237,6 +238,7 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
       flute::Style style;
       style.tongue = a < 0.5 ? std::max(2 * a, 0.02) : 1 + 1.2 * (a - 0.5);   // breathed, as the research tongues, hard
       style.wander = ctx.get(synth.wander) / 100;
+      style.overtones = ctx.get(synth.overtones) / 100;
       style.noise = noise;
       style.puff = ctx.get(synth.puff) / 100;
       style.flutter = fluttering;
@@ -252,6 +254,7 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
     auto& now = instruments[static_cast<std::size_t>(playing)].flute;
     now.setOverblow(overblown);
     now.moveTo(loudness, ratio, static_cast<double>(out.frames) / sampleRate);
+    now.setOvertones(ctx.get(synth.overtones) / 100);
     now.setUnsteadiness(ctx.get(synth.wander) / 100, noise);
     now.setVibrato(vibrato);
     now.setFlutter(fluttering);
