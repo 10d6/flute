@@ -171,6 +171,7 @@ struct Style {
   Flutter flutter{};
   double puff = 0;        // more breath noise as the note begins, 0 to 1
   double overblow = 0;    // see holdFor
+  double lead = 0;        // the air that comes before the note: 1 as set for the synth
   double overtones = 0;   // the jet's own sound at the edge: 1 as fitted to the Iowa flute
   const Tongue* shape = nullptr;   // instead of the tables' tongued start, for fitting
   const Hold* hold = nullptr;      // instead of the tables' settings, for fitting; `moveTo` returns to those
@@ -241,6 +242,10 @@ class Note {
         tongue.*v = mix(a.*v, b.*v);
     }
     amount = style.tongue;
+    // Air comes first in a soft note, and more so high up; a hard tongue leaves no time for it.
+    const double soft = std::clamp(1 - 2 * loudness, 0.0, 1.0), high = std::clamp((column.midi - 60) / 24.0, 0.0, 1.0);
+    lead = style.lead * std::clamp(2 - amount, 0.0, 1.0) * (kLeadLoud + (kLeadLow + (kLeadHigh - kLeadLow) * high - kLeadLoud) * soft);
+    time = -lead;
   }
 
   // A new loudness or pitch while it sounds, reached over `seconds`.
@@ -288,7 +293,7 @@ class Note {
     // A swing at the note's own pitch as the tongue lets go, so that the right
     // resonance gets going before a higher one can take over.
     const double swing = time * f / tongue.nudgePeriods;
-    h.nudge = tongue.nudgePeriods > 0 && swing < 1 ? std::max(amount, kLeastNudge) * tongue.nudge * (0.5 - 0.5 * std::cos(2 * kPi * swing)) : 0;
+    h.nudge = tongue.nudgePeriods > 0 && swing >= 0 && swing < 1 ? std::max(amount, kLeastNudge) * tongue.nudge * (0.5 - 0.5 * std::cos(2 * kPi * swing)) : 0;
     if (sinceSlur >= 0) {
       const double t = sinceSlur * f / kSlur.nudgePeriods, e = sinceSlur / kSlur.easeTime;
       if (t < 1) h.nudge += leap * kSlur.nudge * (0.5 - 0.5 * std::cos(2 * kPi * t));
@@ -298,8 +303,19 @@ class Note {
     // Without the tongue the breath comes up more slowly and the lips open into the note.
     const double breathed = std::clamp(1 - amount, 0.0, 1.0);
     const double low = std::min(1.0, 440 / f), opens = kBreathedOpens * low;   // high notes can't wait: a lower one would take hold
-    h.pressure *= risen(time / (tongue.rise / f + kBreathedRise * breathed * low));
-    if (time < opens) h.width *= 1 - kBreathedClosed * breathed * (0.5 + 0.5 * std::cos(kPi * time / opens));
+    if (time < 0) {
+      // Not aimed yet: the breath is there and rushes past the edge, but nothing sounds.
+      const double begun = risen((time + lead) / kLeadRise), t = std::clamp(-time / kLeadAims, 0.0, 1.0);
+      h.pressure *= kLeadPressure * begun;
+      h.offset += kLeadAim * (0.5 - 0.5 * std::cos(kPi * t));
+      const double air = 1 + (kLeadAir - 1) * t;
+      h.rush *= air;
+      h.hiss *= air;
+    } else {
+      const double up = risen(time / (tongue.rise / f + kBreathedRise * breathed * low)), from = lead > 0 ? kLeadPressure : 0;
+      h.pressure *= from + (1 - from) * up;
+    }
+    if (time < opens) h.width *= 1 - kBreathedClosed * breathed * (0.5 + 0.5 * std::cos(kPi * std::max(time, 0.0) / opens));
     const double b = breath.next(random), l = lips.next(random);
     h.pressure *= std::max(0.0, 1 + wander * kWanderPressure * b);
     h.width = std::clamp(h.width * (1 + wander * kWanderWidth * l), 0.1, 1.0);
@@ -324,7 +340,8 @@ class Note {
     }
     // One way there is room. The other way, off the edge or too close to it, a loud note soon
     // collapses (at 0.2 or 4 %, some by 20 dB and more), so a player keeps clear of that.
-    h.offset += kept(aims, kMostAim);
+    // Aimed at the middle of the edge the even overtones vanish, so soft notes, which are blown near it, are held stiller.
+    h.offset += kept(aims * std::clamp(h.offset / kFreeAim, 0.0, 1.0), kMostAim);
     h.distance *= std::exp(-kept(-reaches, kLeastReach));
     phase += vibrato.rate * (1 + kUnevenRate * faster) / rate;
     phase -= std::floor(phase);
@@ -343,7 +360,7 @@ class Note {
       roll -= std::floor(roll);
     }
     if (puff > 0 && time < 0.4) {
-      const double more = 1 + kPuff * puff * std::exp(-time / 0.045);
+      const double more = 1 + kPuff * puff * std::exp(-(time + lead) / 0.045);
       h.rush *= more;
       h.hiss *= more;
     }
@@ -381,8 +398,10 @@ class Note {
   // Slow movement of the lips, and their part in the vibrato. Set so that the overtones of notes across the range drift, and
   // swing with the vibrato, about as far as the Iowa flute's.
   static constexpr double kLipsHz = 2.5, kLipsLowest = 0.25, kLipsAim = 0.1, kLipsReach = 0.02, kHighLess = 0.45;   // Hz, Hz, half-widths of the jet, a fraction (both rms)
-  static constexpr double kVibratoAim = 0.08, kVibratoReach = 0.045, kUnevenAim = 0.9, kMostRolled = 1.5, kMostAim = 0.07, kLeastReach = 0.02;
+  static constexpr double kVibratoAim = 0.08, kVibratoReach = 0.045, kUnevenAim = 0.9, kMostRolled = 1.5, kFreeAim = 0.7, kMostAim = 0.07, kLeastReach = 0.02;
   static constexpr double kFlutterPressure = 0.6, kFlutterWidth = 0.9, kUnevenFlutter = 0.08, kFlutterNudge = 0.5;
+  static constexpr double kLeadLoud = 0.008, kLeadLow = 0.04, kLeadHigh = 0.065, kLeadRise = 0.012, kLeadAims = 0.012;   // s
+  static constexpr double kLeadPressure = 1, kLeadAim = 0.8, kLeadAir = 1.8;
   static constexpr double kPuff = 5;
   static constexpr double kLeastNudge = 1.3;
   static constexpr double kBreathedRise = 0.02, kBreathedOpens = 0.16, kBreathedClosed = 0.4;   // s, s, a fraction
@@ -398,7 +417,7 @@ class Note {
   Flutter flutter;
   double roll = 0, puff = 0, overblow = 0, overtones = 0;
   int left = 0;
-  double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, placed = 0, leap = 0, amount = 1, wander = 0;
+  double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, placed = 0, lead = 0, leap = 0, amount = 1, wander = 0;
 };
 
 }  // namespace flute

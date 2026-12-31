@@ -132,7 +132,7 @@ struct ConcertFlute : Synth {
   dsp::Reverb reverb;
   dsp::Eq eq, feedEq;      // the same for both
   dsp::FxSwitch roomFx, eqFx;
-  float makeUp = 1;        // for the mics' place, smoothed
+  float makeUp = -1;       // for the mics' place, smoothed; below 0 before the first block
   float crowd = 1;         // the gain for so many players at once, smoothed
 
   template <class Context>
@@ -238,6 +238,7 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
       flute::Style style;
       style.tongue = a < 0.5 ? std::max(2 * a, 0.02) : 1 + 1.2 * (a - 0.5);   // breathed, as the research tongues, hard
       style.wander = ctx.get(synth.wander) / 100;
+      style.lead = 1;
       style.overtones = ctx.get(synth.overtones) / 100;
       style.noise = noise;
       style.puff = ctx.get(synth.puff) / 100;
@@ -299,7 +300,8 @@ void ConcertFlute::prepare(const PrepareInfo& info) {
   for (auto& f : feeds) f = {};
   feed.fill(0);
   wrote.fill(0);
-  makeUp = crowd = kitLevel = 1;
+  makeUp = -1;
+  crowd = kitLevel = 1;
   swayed = 0;
 }
 
@@ -374,7 +376,7 @@ void ConcertFlute::processGlobal(GlobalContext& ctx, Buffer& io) {
   const bool shared = ctx.bus().shared, wanted = ctx.on(roomOn) && !ctx.fxBypassed();
   if (shared) {
     Buffer send = ctx.send();
-    for (int i = 0; i < n; ++i) send.add(i, room[i] * makeUp);
+    for (int i = 0; i < n; ++i) send.add(i, room[i] * std::max(makeUp, 0.f));
   }
   roomFx.set(wanted);
   float inL[kControlBlock], inR[kControlBlock], wetL[kControlBlock], wetR[kControlBlock], gain[kControlBlock];
@@ -398,6 +400,7 @@ void ConcertFlute::processGlobal(GlobalContext& ctx, Buffer& io) {
   }
   const dsp::Reverb::Settings st{ctx.choice(space), ctx.get(decay), 1, ctx.get(damping), ctx.get(predelay), 0, 60, 12000, on};
   const bool ringing = reverb.process(st, inL, inR, wetL, wetR, n);
+  if (makeUp < 0 || (ctx.activeVoices() == 0 && !ringing)) makeUp = up;   // the first of all: no fading in from another place's level
   for (int i = 0; i < n; ++i) {
     makeUp += (up - makeUp) * follow;
     io.left[i] = makeUp * (io.left[i] + (ringing ? gain[i] * wetL[i] : 0));

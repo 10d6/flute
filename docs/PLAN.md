@@ -300,7 +300,15 @@ written confirmation before a commercial release.
   sank for half a second at a time. So the lips move freely one way and very little the other, and only once a note has settled.
 - **Loud E5 and F5 had a second note in them,** a fifth up and nearly as strong, before this PR too. The tests looked at the main pitch only. They have
   lips of their own now (`kOwnLips`), and a test looks for second notes everywhere: the strongest is at -22 dB.
-- **Not changed:** the real player swells into many notes over 0.1 to 0.35 s; here they are there in about 0.05.
+- **Air before the note,** after the second blind test, where the owner heard more breath and overtones at the start of the real notes and wondered about a tired
+  player. The takes say it is dynamics: at pp the air above the 4th harmonic is within 6 to 12 dB of its later level from about 50 ms before a low note and 100 to 150
+  before a high one, in both sets, on nearly every note. At mf it is 20 to 50 ms and fainter, 17 dB down. (Much of what comes earlier still in the pp takes is hiss.)
+  Now the jet blows past the edge first, not aimed yet: 40 ms at the bottom to 65 at the top at pp, 8 from mf up, none at Attack 100. That is shorter than
+  the real one, so that soft notes don't feel late. The note is then there 70 ms after the key at pp (median).
+- **Soft notes are aimed near the middle of the edge,** where the even harmonics vanish. The first drift made A4's octave come and go by up to 25 dB there, and the
+  owner heard it as too much. The aim now moves in proportion to how far off the middle it is: 3 to 7 dB held, 11 to 15 with vibrato (the real A4: 13.7).
+- **The first note after loading jumped out** by up to 8 dB with close mics, since PR 9: the level match started from 1 and took 50 ms. It starts where it belongs now.
+- **Not changed:** the real player swells into many notes, soft ones most, over 0.1 to 0.35 s.
 - **Speed:** eight at ff in the browser 3.1x real time (3.3 before).
 
 ## Listening log
@@ -317,3 +325,4 @@ written confirmation before a commercial release.
 | PR 8 | "The breath sounds better - especially on the low notes." Attack, puff and air "are all useful". Flutter would only work briefly near the start of a note. Asked for harmonics by turning the air jet | | Flutter length; *Overblow* |
 | PR 8, *Overblow* | "Sounds good!" Next, something like the horn's mics | | PR 9 |
 | PR 9 | "Sounds good!" Then the blind test, 8 of 8: "noticeably more overtones in the real flute", like *Overblow* "but more controlled and modest"; upper harmonics "modulate in and out gently"; the vibrato "subtly shifts the tone" | | PR 10 |
+| PR 10, second blind test | "harder at points"; "I had to really pay attention". At the start of the real notes more of an overtone and a bit more breath, perhaps a dynamic mismatch or a tired player. On A4 the overtone shifting "a little too far"; "overall the adjustments were a big improvement" | | air before soft notes; steadier soft notes |

@@ -194,6 +194,42 @@ static void starts(double rate) {
   check(squeaks <= 10 && late <= 20, "starts don't squeak or come late");
 }
 
+// In a soft note the air comes first, as it does on the real flute, and then the note as surely as without it.
+static void leads(double rate) {
+  const Radiation radiation(rate);
+  Flute f;
+  f.prepare(radiation);
+  int bad = 0, all = 0;
+  std::vector<double> air, own, there;
+  std::string worst;
+  for (int midi = kLowestNote; midi <= kHighestNote; ++midi)
+    for (double loudness : {0.0, 0.25, 0.5, 1.0})
+      for (double tongue : {0.0, 0.5, 1.0, 1.6})
+        for (std::uint32_t seed = 0; seed < 3; ++seed) {
+          Style s{tongue, 1, 1};
+          s.lead = 1;
+          const auto x = play(f, rate, 0.9, midi, loudness, s, seed * 71 + static_cast<std::uint32_t>(midi));
+          const double hz = nominalHz(midi);
+          const Arrival a = arrival(x.data(), static_cast<int>(x.size()), hz, rate);
+          ++all;
+          if (a.over > 5 || a.settled > (tongue > 0 ? 250 : 400) || !steady(x, 0.4, rate, midi).right) ++bad, worst += " " + std::to_string(midi);
+          if (loudness > 0 || tongue != 1) continue;
+          there.push_back(a.settled);
+          const auto part = [&](double from, double lo, double hi) {
+            const auto sp = spectrum(x.data() + static_cast<std::size_t>(from * rate), static_cast<int>(0.022 * rate), 1 << 14);
+            double sum = 0;
+            for (auto i = static_cast<std::size_t>(lo / rate * (1 << 14)); i < static_cast<std::size_t>(hi / rate * (1 << 14)); ++i) sum += sp[i] * sp[i];
+            return 10 * std::log10(sum + 1e-20);
+          };
+          const double up = std::max(3.5 * hz, 1500.0);
+          air.push_back(part(0.01, up, 9000) - part(0.5, up, 9000));
+          own.push_back(part(0.01, 0.7 * hz, 2.5 * hz) - part(0.5, 0.7 * hz, 2.5 * hz));
+        }
+  std::printf("air first: %d of %d start well; at pp the air is at %.0f dB and the note at %.0f, 10 to 32 ms in; there after %.0f ms;%s\n", all - bad, all, median(air), median(own),
+              median(there), worst.c_str());
+  check(bad <= all / 50 && median(own) < -25 && median(air) > -16, "air comes first in soft notes");
+}
+
 // Every slur up to an octave lands within 150 ms.
 static void slurs(double rate) {
   const Radiation radiation(rate);
@@ -628,6 +664,7 @@ int main(int argc, char** argv) {
   for (double rate : {44100.0, 48000.0, 96000.0}) notes(root, rate);
   speaks(48000);
   starts(48000);
+  leads(48000);
   slurs(48000);
   tuning(48000);
   vibrato(48000);
