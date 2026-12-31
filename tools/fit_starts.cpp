@@ -1,5 +1,5 @@
 // Fits the tongued start (STARTS in tools/tables.py) at one loudness:
-//   fit_starts 0.5 60 63 66 69 73 76 80 84 88 92 95
+//   fit_starts 0.5 59 61 63 65 68 72 75 79 83 88 92 96
 // By hand, about 5 to 10 minutes a loudness; not part of the build:
 //   g++ -O3 -std=c++20 tools/fit_starts.cpp src/model/*.cpp -o build/fit_starts
 //

@@ -6,7 +6,7 @@
   "pluginCode": "Flut",
   "vendorCode": "Tend",
   "patchVersion": 1,
-  "defaultZone": { "key": [60, 96] },
+  "defaultZone": { "key": [59, 96] },
   "features": {
     "voices": 8,
     "voiceModes": ["legato", "mono", "poly"],
