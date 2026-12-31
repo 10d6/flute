@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstdint>
 
-#include "Harmonics.h"
 #include "Tables.h"
 
 namespace flute {
@@ -45,9 +44,12 @@ struct Between {
 // the jet's speed with it, which keeps the jet's delay the same part of a period.
 // range: other settings than the tables', for fitting.
 using Range = Setting[3][kRangePoints];
-inline Hold holdFor(const AirColumn& column, double loudness, double ratio = 1, const Range& range = kRange) {
-  const double f = nominalHz(column.midi);
-  const double x = static_cast<double>(column.midi - kLowestNote) / (kHighestNote - kLowestNote) * (kRangePoints - 1);
+// overblow: 0 to 1, the jet turned towards the note's harmonics, up to the 8th. It is
+// blown as the note three octaves up would be, or part of the way there; which
+// harmonic that brings out is up to the jet and the air column.
+inline Hold holdFor(const AirColumn& column, double loudness, double ratio = 1, double overblow = 0, const Range& range = kRange) {
+  const double blown = column.midi + 36 * overblow, f = 440 * std::exp2((blown - 69) / 12);
+  const double x = std::min((blown - kLowestNote) / (kHighestNote - kLowestNote), 1.0) * (kRangePoints - 1);
   const int i = std::min(static_cast<int>(x), kRangePoints - 2);
   const Between mix(loudness);
   const auto at = [&](double Setting::* s) {
@@ -66,24 +68,21 @@ inline Hold holdFor(const AirColumn& column, double loudness, double ratio = 1, 
   return h;
 }
 
+inline constexpr double kOverblownSharp = 28;   // cents: the median over 30 notes
+
 // The player's tuning: a ratio for `start` and `moveTo` that puts a note in tune.
 // steady: 1 = at every loudness; 0 = at mf only, and flat when soft and sharp
 // when loud, as a flute does by itself.
-// harmonic: 1, or the one `overblown` gives.
-inline double inTune(int midi, double loudness, double steady, int harmonic = 1) {
+inline double inTune(int midi, double loudness, double steady, double overblow = 0) {
   const double* drift = kDrift[midi - kLowestNote];
   const Between mix(loudness);
   const double off = mix(drift[mix.row], drift[mix.row + 1]);
-  const double middle = harmonic > 1 ? kHarmonicDrift[harmonic - 3][midi - kLowestNote] : drift[1];
-  return std::exp2(-(middle + steady * (off - drift[1])) / 1200);
+  const double turned = kOverblownSharp * (0.5 - 0.5 * std::cos(kPi * std::clamp(overblow / 0.45, 0.0, 1.0)));
+  return std::exp2(-(drift[1] + steady * (off - drift[1]) + turned) / 1200);
 }
 
-// The harmonic a note is played as when the player asks for the 3rd or 4th:
-// that one where it speaks reliably, else 1, the usual fingering.
-inline int overblown(int midi, int harmonic) {
-  if (harmonic < 3 || harmonic > 4 || midi < kLowestNote || midi > kHighestNote) return 1;
-  return kHarmonicDrift[harmonic - 3][midi - kLowestNote] == kNone ? 1 : harmonic;
-}
+// The harmonic a note begins on when it is overblown from the start: the nearest.
+inline double startsOn(double overblow) { return std::round(std::exp2(3 * overblow)); }
 
 // Small repeatable random numbers.
 class Random {
@@ -142,7 +141,9 @@ inline constexpr double kVibratoGrows = 0.35;
 struct Flutter {
   double depth = 0;       // 0 to 1
   double rate = 25;       // Hz
+  double length = 0.35;   // s from the tongue; kFlutterOn or more: as long as the note
 };
+inline constexpr double kFlutterOn = 2;
 
 // How a note is begun and held. The defaults are a machine's: nothing random.
 struct Style {
@@ -152,7 +153,7 @@ struct Style {
   Vibrato vibrato{};
   Flutter flutter{};
   double puff = 0;        // more breath noise as the note begins, 0 to 1
-  int harmonic = 1;       // 3 or 4: finger a lower note and overblow it to this harmonic (`overblown`)
+  double overblow = 0;    // see holdFor
   const Tongue* shape = nullptr;   // instead of the tables' tongued start, for fitting
   const Hold* hold = nullptr;      // instead of the tables' settings, for fitting; `moveTo` returns to those
 };
@@ -184,7 +185,8 @@ class Note {
   void start(const AirColumn& column, double loudness, double ratio, const Style& style, std::uint32_t seed) {
     air = &column;
     f = nominalHz(column.midi) * ratio;
-    goal = now = style.hold ? *style.hold : holdFor(column, loudness, ratio);
+    goal = now = style.hold ? *style.hold : holdFor(column, loudness, ratio, style.overblow);
+    overblow = style.overblow;
     left = 0;
     time = 0;
     stopping = sinceSlur = -1;
@@ -217,7 +219,7 @@ class Note {
 
   // A new loudness or pitch while it sounds, reached over `seconds`.
   void moveTo(double loudness, double ratio, double seconds) {
-    goal = holdFor(*air, loudness, ratio);
+    goal = holdFor(*air, loudness, ratio, overblow);
     swingSize = swingFor(loudness);
     left = std::max({static_cast<int>(std::lround(seconds * rate)), left, 1});   // a slur's glide isn't cut short
   }
@@ -233,6 +235,11 @@ class Note {
   void setWander(double w) { wander = w; }
   void setVibrato(const Vibrato& v) { vibrato = v; }
   void setFlutter(const Flutter& v) { flutter = v; }
+  void setOverblow(double v) { overblow = v; }   // from the next moveTo or slur
+  // The slur's help without a slur: the player makes sure of the note.
+  void steer() {
+    if (sinceSlur < 0) sinceSlur = 0, leap = 1;
+  }
 
   // The breath falls away over `seconds`.
   void stop(double seconds) {
@@ -279,14 +286,16 @@ class Note {
     phase += vibrato.rate * (1 + kUnevenRate * faster) / rate;
     phase -= std::floor(phase);
 
-    if (flutter.depth > 0) {
+    const double rolling = flutter.length >= kFlutterOn ? 1 : 0.5 + 0.5 * std::cos(kPi * std::clamp((time - flutter.length) / (0.3 * flutter.length + 0.04), 0.0, 1.0));
+    const double fluttered = flutter.depth * rolling;
+    if (fluttered > 0) {
       // The tongue shuts quickly and opens more slowly. Air rushes past it.
       const double shut = roll < 0.3 ? 0.5 - 0.5 * std::cos(kPi * roll / 0.3) : 0.5 + 0.5 * std::cos(kPi * (roll - 0.3) / 0.7);
-      h.pressure *= 1 - kFlutterPressure * flutter.depth * shut;
-      h.width *= 1 - kFlutterWidth * flutter.depth * shut;
-      h.nudge += kFlutterNudge * flutter.depth;   // or a cut note may come back as another
-      h.rush *= 1 + flutter.depth;
-      h.hiss *= 1 + flutter.depth;
+      h.pressure *= 1 - kFlutterPressure * fluttered * shut;
+      h.width *= 1 - kFlutterWidth * fluttered * shut;
+      h.nudge += kFlutterNudge * fluttered;   // or a cut note may come back as another
+      h.rush *= 1 + fluttered;
+      h.hiss *= 1 + fluttered;
       roll += flutter.rate * (1 + kUnevenFlutter * faster) / rate;
       roll -= std::floor(roll);
     }
@@ -340,7 +349,7 @@ class Note {
   Swing swingSize{};
   double phase = 0;
   Flutter flutter;
-  double roll = 0, puff = 0;
+  double roll = 0, puff = 0, overblow = 0;
   int left = 0;
   double rate = 5512.5, f = 440, time = 0, stopping = -1, stopTime = 0.1, sinceSlur = -1, leap = 0, amount = 1, wander = 0;
 };

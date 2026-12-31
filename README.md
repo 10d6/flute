@@ -30,7 +30,8 @@ tongues every note, and *Poly* plays several flutes at once.
 its depth yourself, route aftertouch to *Vibrato* in the modulation matrix.
 
 **Air** sets the breath noise and **Puff** adds some to each attack. **Flutter**
-is flutter-tongue, and *Harmonics* overblows high notes from lower fingerings.
+is flutter-tongue, for the *Length* you set. **Overblow** turns the air jet: hold a
+low note and it climbs through its harmonics. Route aftertouch to it to play them.
 
 ## Building
 

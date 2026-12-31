@@ -6,6 +6,7 @@ namespace flute {
 
 static constexpr double kDistance = 1.5;    // m, where the sound is heard
 static constexpr double kRumbleHz = 80;
+static constexpr double kBack = 0.08;       // overblow: the jet is as good as back
 
 Radiation::Radiation(double outputRate, double leastRate) : rate(outputRate) {
   times = std::clamp(static_cast<int>(std::ceil(leastRate / outputRate - 1e-6)), 1, kMostTimes);
@@ -69,25 +70,18 @@ void Flute::prepare(const Radiation& r) {
   alive = false;
 }
 
-Flute::Fingered Flute::finger(int midi) const {
-  const int low = midi - (harmonic == 3 ? 19 : 24);
-  if (harmonic < 3 || low < kLowestNote) return {&kAirColumns[midi - kLowestNote], 1};
-  return {&kAirColumns[low - kLowestNote], nominalHz(midi) / (harmonic * nominalHz(low))};
-}
-
 void Flute::start(int midi, double loudness, double r, const Style& style, std::uint32_t seed) {
   if (midi < kLowestNote || midi > kHighestNote) return;
   const AirColumn& column = kAirColumns[midi - kLowestNote];
   ratio = ratioGoal = r;
   ratioSteps = 0;
   waiting = 0;
-  harmonic = style.harmonic;
-  const Fingered fingers = finger(midi);
-  scale = fingers.scale;
+  overblow = style.overblow;
   note.start(column, loudness, r, style, seed);
-  jet.start(*fingers.column, note.next(), r * scale, seed ^ 0x5bd1e995u);
+  jet.start(column, note.next(), r, seed ^ 0x5bd1e995u);
   jet.setNoise(style.noise);
-  jet.setNudge(nominalHz(midi) * r);
+  fingered = midi;
+  jet.setNudge(nominalHz(midi) * r * startsOn(overblow));
   past.fill(0);
   at = used = made = 0;
   for (auto& h : rumble) h.s1 = h.s2 = 0;
@@ -104,13 +98,22 @@ void Flute::slurTo(int midi, double loudness, double r) {
   }
   const AirColumn& column = kAirColumns[midi - kLowestNote];
   waiting = 0;
-  const Fingered fingers = finger(midi);
-  scale = fingers.scale;
   ratio = ratioGoal = r;
   ratioSteps = 0;
   note.slurTo(column, loudness, r);
-  jet.setNudge(nominalHz(midi) * r);
-  jet.change(*fingers.column, r * scale, kFingers);
+  fingered = midi;
+  jet.setNudge(nominalHz(midi) * r * startsOn(overblow));
+  jet.change(column, r, kFingers);
+}
+
+void Flute::setOverblow(double v) {
+  const double before = overblow;
+  overblow = v;
+  note.setOverblow(v);
+  if (!alive) return;
+  if (startsOn(v) != startsOn(before)) jet.setNudge(nominalHz(fingered) * ratio * startsOn(v));
+  // Low notes can hang on to the octave when the jet has turned back.
+  if (v < kBack && before >= kBack) note.steer();
 }
 
 void Flute::moveTo(double loudness, double r, double seconds) {
@@ -138,7 +141,7 @@ void Flute::render(float* out, int frames) {
         if (waiting && !jet.changing()) slurTo(waiting, waitingLoudness, waitingRatio);
         if (ratioSteps > 0) {
           ratio += (ratioGoal - ratio) / ratioSteps--;
-          jet.setRatio(ratio * scale);
+          jet.setRatio(ratio);
         }
         jet.run(note.next(), source.data());
         used = 0;

@@ -24,7 +24,8 @@
     { "title": "Techniques", "controls": [
       { "param": "flutter", "size": "large", "info": "Flutter-tongue: a rolled r, which keeps cutting the breath." },
       { "param": "flutter.rate", "label": "Rate", "info": "How fast the tongue rolls." },
-      { "param": "harmonic", "label": "Harmonics", "info": "Fingers a lower note and overblows it to the note you play, for a slightly hollow, airy tone. 3rd covers about G5 to A6, 4th about B5 to B6; other notes are fingered as usual. It changes with the next note." }
+      { "param": "flutter.length", "label": "Length", "info": "How long after the tongue the flutter lasts. All the way up, it lasts as long as the note." },
+      { "param": "overblow", "size": "large", "info": "Turns the air jet to bring out a low note's harmonics: hold one and turn this up. How many there are depends on the note, up to the 8th on the lowest. Turn it back for the note itself." }
     ] },
     { "kit": "voices" },
     { "kit": "lfo1", "title": "LFO" },

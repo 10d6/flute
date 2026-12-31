@@ -14,7 +14,7 @@ listening.
 | **5. Vibrato, bend, glide, tunings** (done) | Vibrato that moves breath, lip opening and lip cover together, with depth, rate and delay. Bend, scales and A4 work from PR 3, and glide from PR 4 | Vibrato matches the Iowa player's depth; ±2 semitones of bend stay in tune on every note. *Listening* |
 | **6. Tone: the second harmonic** (done) | Every setting refitted as curves, with the published jet after all; a B foot and the low B | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
 | **7. How the low notes respond** | One set of rules for all notes came with PRs 4 and 6. Left: how easily the low notes play, if the owner finds them hard. May not be needed | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
-| **8. Air and techniques** (this one) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, overblown harmonics. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
+| **8. Air and techniques** (this one) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, harmonics by turning the jet. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
 | **9. Room, page, presets** | synthkit's reverb and EQ, final layout, solo and section presets. In Poly each voice is another player, slightly different | Presets pass `--check` |
 | **10. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
 
@@ -248,9 +248,16 @@ written confirmation before a commercial release.
   breathed start in ten missed or stayed out. Now they are there after about 95 ms.
 - **High notes can't start slowly:** an octave-down or fifth-down sound takes hold first. So the slower rise of a breathed start is shorter for them.
 - **Flutter** cuts the breath 15 to 35 times a second and swings the level by up to about 10 dB. A little nudge has to stay on, or a cut note can come back as another.
-- **Overblown harmonics** are the jet of the note played on the tube of a lower one: as the 3rd harmonic,
-  15 notes speak on every start tried, G5 to A6; as the 4th, 13, B5 to B6. They sound close to the usual fingering, a few dB different and
-  a little airier. The 2nd is the usual fingering already.
+- **Flutter suits only a moment at the start of a note** (the owner), so it has a length, 0.35 s unless set. All the way up it lasts as long as the note.
+- **Turning the jet brings out a low note's harmonics,** as the owner asked. *Overblow* blows a note as if it were up to three octaves
+  higher, on the same fingering. Which harmonic that gives is left to the jet and the air column: C4 climbs through 1, 2, 3, 4, 5, 6 and 8, G4 to
+  5, C5 to 4. Started there, more of them can be reached than by sliding, because a sounding harmonic holds on. All 14 notes from B3 to C5 give at
+  least three, and come back; five of 42 hung on to the octave until the player got the slur's nudge as the jet returns.
+  Above C5 the fingerings are themselves harmonics of a longer tube, so fifths and other steps in between come out. That is not checked against a real flute.
+- **The harmonics ran sharp,** 21 cents off at the median (90 % within 42), so the player rolls in by up to 28 as the jet turns: now 6 (26). Pushing
+  within one harmonic still scoops it upwards before it jumps.
+- This replaced a menu that fingered high notes as 3rd or 4th harmonics, which sounded close to the usual fingering.
+- **Not made:** whistle tones, very soft harmonics with almost no breath. A quick try had the model hopping between harmonics at random.
 - **Loud E5** could split into two notes a fifth apart: its lips have their own small correction again, the only note that does.
 - **Vibrato on high notes** swings less in breath and more in the lips. Its loudness swing is still about 1.5 times the player's there, but the notes hold better: 226 of 228.
 
@@ -265,3 +272,4 @@ written confirmation before a commercial release.
 | PR 4 | "I don't notice any issues" | | |
 | PR 5 | "sound good!" | | |
 | PR 6 | "Sounds good" | | |
+| PR 8 | "The breath sounds better - especially on the low notes." Attack, puff and air "are all useful". Flutter would only work briefly near the start of a note. Asked for harmonics by turning the air jet | | Flutter length; *Overblow* |

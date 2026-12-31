@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
 
   const auto play = [&](int midi, double breath, double seconds) {
     const AirColumn& column = kAirColumns[midi - kLowestNote];
-    Hold h = holdFor(column, loudness, 1, range);
+    Hold h = holdFor(column, loudness, 1, 0, range);
     h.pressure *= breath;
     Style style{1, 0, 1};
     style.hold = &h;
