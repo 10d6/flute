@@ -284,6 +284,25 @@ written confirmation before a commercial release.
   gains under 10 %. For PR 12.
 - **synthkit:** a voice can't see its `MidiEvent::gain`, though a synth that feeds its own room needs it. Worked out here from what comes back.
 
+## Learned in PR 10
+
+- **The owner told the model from the Iowa flute 8 times out of 8,** blind, dry, matched in pitch, length, loudness and hiss. He heard more overtones in the
+  real one, the upper ones coming and going gently, and a vibrato that shifts the tone. Measuring 227 Iowa takes agreed with all three.
+- **The missing overtones** were those above about 3 kHz: 5 to 25 dB short at mf and ff on low and middle notes. The model let the jet be heard only
+  through the tube's resonances. Now it is also heard by itself, at the lips: the same jet, but switching 4.5 times more sharply, high-passed twice at
+  1.8 kHz (`Jet.h`, `Hold::edge`). It drives nothing, so pitch, starts and slurs stay as they were. In the fit, the harmonics' rms distance from the Iowa
+  flute's (those above -48 dB) went from 9.8 to 5.1 dB. The sharpness and level are fitted, not derived. What is left differs from note to note.
+- **Drift:** the lips' aim and distance now move slowly (`kLipsAim`, `kLipsReach`), so each overtone drifts by about 1 to 3 dB; the real ones do by 1 to 4
+  without vibrato and 2 to 4 with it.
+- **Vibrato** moves them too, never quite to the same place. The overtones swing by 2 to 5 dB, as the real ones do; before, the middle and high notes'
+  swung about half that. Default depth 70 % (was 60).
+- **There is a cliff on one side.** Aimed 0.2 half-widths further off the edge, or 4 to 6 % closer, many loud notes fall by 20 dB and more. The first version
+  sank for half a second at a time. So the lips move freely one way and very little the other, and only once a note has settled.
+- **Loud E5 and F5 had a second note in them,** a fifth up and nearly as strong, before this PR too. The tests looked at the main pitch only. They have
+  lips of their own now (`kOwnLips`), and a test looks for second notes everywhere: the strongest is at -22 dB.
+- **Not changed:** the real player swells into many notes over 0.1 to 0.35 s; here they are there in about 0.05.
+- **Speed:** eight at ff in the browser 3.1x real time (3.3 before).
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -297,3 +316,4 @@ written confirmation before a commercial release.
 | PR 6 | "Sounds good" | | |
 | PR 8 | "The breath sounds better - especially on the low notes." Attack, puff and air "are all useful". Flutter would only work briefly near the start of a note. Asked for harmonics by turning the air jet | | Flutter length; *Overblow* |
 | PR 8, *Overblow* | "Sounds good!" Next, something like the horn's mics | | PR 9 |
+| PR 9 | "Sounds good!" Then the blind test, 8 of 8: "noticeably more overtones in the real flute", like *Overblow* "but more controlled and modest"; upper harmonics "modulate in and out gently"; the vibrato "subtly shifts the tone" | | PR 10 |
