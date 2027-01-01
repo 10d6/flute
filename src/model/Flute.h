@@ -50,6 +50,7 @@ class Flute {
   static constexpr double kFingers = 0.012;   // s, as in the research
   // While it sounds: reached over `seconds`. During a slur the lips finish that first.
   void moveTo(double loudness, double ratio, double seconds);
+  void setOvertones(double v) { note.setOvertones(v); }
   void setUnsteadiness(double wander, double noise) { note.setWander(wander); jet.setNoise(noise); }
   void setOverblow(double v);   // 0 to 1, see holdFor; from the next moveTo or slur
   void setVibrato(const Vibrato& v) { note.setVibrato(v); }

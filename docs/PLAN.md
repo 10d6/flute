@@ -15,9 +15,10 @@ listening.
 | **6. Tone: the second harmonic** (done) | Every setting refitted as curves, with the published jet after all; a B foot and the low B | Harmonics 2–4 of C4–B4 at mf within about 5 dB of the Iowa flute; ff clearly louder than mf; PR 2–5 checks still pass. *Listening* |
 | **7. How the low notes respond** | One set of rules for all notes came with PRs 4 and 6. Left: how easily the low notes play, if the owner finds them hard. May not be needed | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
 | **8. Air and techniques** (done) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, harmonics by turning the jet. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
-| **9. Mics and room** (this one) | A pair of modelled microphones after the horn's, hearing the lips and the open holes separately. synthkit's reverb and EQ; level with the horn | The mics match the full calculation; the default place keeps the approved tone. *Listening* |
-| **10. Players, presets, keyswitches** | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; more presets, some with *Overblow*; `links`; the page in order | A section sounds like several players. *Listening* |
-| **11. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
+| **9. Mics and room** (done) | A pair of modelled microphones after the horn's, hearing the lips and the open holes separately. synthkit's reverb and EQ; level with the horn | The mics match the full calculation; the default place keeps the approved tone. *Listening* |
+| **10. Overtones and the player's lips** (this one) | After a blind test against the Iowa flute (8 of 8 told apart): the overtones it lacked, their slow drift, a vibrato that shifts the tone | A second blind test is harder. *Listening* |
+| **11. Players, presets, keyswitches** | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; more presets, some with *Overblow*; `links`; the page in order | A section sounds like several players. *Listening* |
+| **12. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
 
 Gaps found in synthkit become small PRs there. What is learned here goes back
 to instrument-research.
@@ -176,7 +177,7 @@ written confirmation before a commercial release.
 - **Low notes are much quieter than high ones,** by about 16 dB from C4 to F6. That is the real flute's
   balance; whether it plays well is for the ear.
 - **Browser speed** (Chromium, one cloud core): a phrase 19× real time, eight players at ff
-  5×. The horn managed 11 and 2.2. Eight at ff push the limiter by 4 dB. For PR 11.
+  5×. The horn managed 11 and 2.2. Eight at ff push the limiter by 4 dB. For PR 12.
 
 ## Learned in PR 4
 
@@ -280,8 +281,35 @@ written confirmation before a commercial release.
 - **Breath:** close to the lips there is about 3 dB more of it than close to the foot, on four notes of five. A real microphone there would also catch the player's wind; this one doesn't.
 - **Level:** a line at the default settings is at -12 LUFS (the horn: -11.5). Places differ by 1 to 2 dB.
 - **Speed:** the mics and the second source cost about 15 % per flute; with the room's reverb one flute runs at 12× real time in the browser (18 before), eight at ff 3.3× (4.4). WebAssembly SIMD
-  gains under 10 %. For PR 11.
+  gains under 10 %. For PR 12.
 - **synthkit:** a voice can't see its `MidiEvent::gain`, though a synth that feeds its own room needs it. Worked out here from what comes back.
+
+## Learned in PR 10
+
+- **The owner told the model from the Iowa flute 8 times out of 8,** blind, dry, matched in pitch, length, loudness and hiss. He heard more overtones in the
+  real one, the upper ones coming and going gently, and a vibrato that shifts the tone. Measuring 227 Iowa takes agreed with all three.
+- **The missing overtones** were those above about 3 kHz: 5 to 25 dB short at mf and ff on low and middle notes. The model let the jet be heard only
+  through the tube's resonances. Now it is also heard by itself, at the lips: the same jet, but switching 4.5 times more sharply, high-passed twice at
+  1.8 kHz (`Jet.h`, `Hold::edge`). It drives nothing, so pitch, starts and slurs stay as they were. In the fit, the harmonics' rms distance from the Iowa
+  flute's (those above -48 dB) went from 9.8 to 5.1 dB. The sharpness and level are fitted, not derived. What is left differs from note to note.
+- **Drift:** the lips' aim and distance now move slowly (`kLipsAim`, `kLipsReach`), so each overtone drifts by about 1 to 3 dB; the real ones do by 1 to 4
+  without vibrato and 2 to 4 with it.
+- **Vibrato** moves them too, never quite to the same place. The overtones swing by 2 to 5 dB, as the real ones do; before, the middle and high notes'
+  swung about half that. Default depth 70 % (was 60).
+- **There is a cliff on one side.** Aimed 0.2 half-widths further off the edge, or 4 to 6 % closer, many loud notes fall by 20 dB and more. The first version
+  sank for half a second at a time. So the lips move freely one way and very little the other, and only once a note has settled.
+- **Loud E5 and F5 had a second note in them,** a fifth up and nearly as strong, before this PR too. The tests looked at the main pitch only. They have
+  lips of their own now (`kOwnLips`), and a test looks for second notes everywhere: the strongest is at -22 dB.
+- **Air before the note,** after the second blind test, where the owner heard more breath and overtones at the start of the real notes and wondered about a tired
+  player. The takes say it is dynamics: at pp the air above the 4th harmonic is within 6 to 12 dB of its later level from about 50 ms before a low note and 100 to 150
+  before a high one, in both sets, on nearly every note. At mf it is 20 to 50 ms and fainter, 17 dB down. (Much of what comes earlier still in the pp takes is hiss.)
+  Now the jet blows past the edge first, not aimed yet: 40 ms at the bottom to 65 at the top at pp, none from mf up or at Attack 100, and then the note swells in over about 60. That is shorter than
+  the real one, so that soft notes don't feel late. The note is there 80 ms after the key at pp (median).
+- **Soft notes are aimed near the middle of the edge,** where the even harmonics vanish. The first drift made A4's octave come and go by up to 25 dB there, and the
+  owner heard it as too much. The aim now moves in proportion to how far off the middle it is: 3 to 7 dB held, 11 to 15 with vibrato (the real A4: 13.7).
+- **The first note after loading jumped out** by up to 8 dB with close mics, since PR 9: the level match started from 1 and took 50 ms. It starts where it belongs now.
+- **Still shorter than the real one:** the player swells into many notes, soft ones most, over 0.1 to 0.35 s.
+- **Speed:** eight at ff in the browser 3.1x real time (3.3 before).
 
 ## Listening log
 
@@ -296,3 +324,5 @@ written confirmation before a commercial release.
 | PR 6 | "Sounds good" | | |
 | PR 8 | "The breath sounds better - especially on the low notes." Attack, puff and air "are all useful". Flutter would only work briefly near the start of a note. Asked for harmonics by turning the air jet | | Flutter length; *Overblow* |
 | PR 8, *Overblow* | "Sounds good!" Next, something like the horn's mics | | PR 9 |
+| PR 9 | "Sounds good!" Then the blind test, 8 of 8: "noticeably more overtones in the real flute", like *Overblow* "but more controlled and modest"; upper harmonics "modulate in and out gently"; the vibrato "subtly shifts the tone" | | PR 10 |
+| PR 10, second blind test | "harder at points"; "I had to really pay attention". At the start of the real notes more of an overtone and a bit more breath, perhaps a dynamic mismatch or a tired player. On A4 the overtone shifting "a little too far"; "overall the adjustments were a big improvement" | | air before soft notes; steadier soft notes |
