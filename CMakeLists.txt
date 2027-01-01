@@ -4,6 +4,11 @@ if(APPLE)
   enable_language(OBJC OBJCXX)
 endif()
 
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)   # without one nothing is optimised
+endif()
+# The browser: WebAssembly SIMD (Chrome, Edge, Firefox; Safari from 16.4), for src/model/Simd.h.
+set(SYNTHKIT_WASM_SIMD ON)
 add_subdirectory(synthkit)
 include(CTest)
 

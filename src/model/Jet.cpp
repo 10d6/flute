@@ -2,6 +2,59 @@
 
 namespace flute {
 
+// tanh from a table of values and slopes, within 1e-9 of it.
+namespace {
+struct TanhTable {
+  static constexpr int kSteps = 64, kEnd = 11;
+  struct Point { double value, slope; };
+  std::array<Point, kSteps * kEnd + 2> points;
+  TanhTable() {
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      const double t = std::tanh(static_cast<double>(i) / kSteps);
+      points[i] = {t, (1 - t * t) / kSteps};
+    }
+  }
+};
+const TanhTable tanhTable;
+
+inline double quickTanh(double x) {
+  const double size = std::abs(x) * TanhTable::kSteps;
+  if (!(size < TanhTable::kSteps * TanhTable::kEnd)) return x < 0 ? -1 : 1;
+  const auto i = static_cast<std::size_t>(size);
+  const double t = size - static_cast<double>(i);
+  const auto &a = tanhTable.points[i], &b = tanhTable.points[i + 1];
+  const double d = b.value - a.value, y = a.value + t * (a.slope + t * (3 * d - 2 * a.slope - b.slope + t * (a.slope + b.slope - 2 * d)));
+  return x < 0 ? -y : y;
+}
+
+// A normal random number from one even one: how far along the bell curve that part of it reaches.
+struct NormalTable {
+  static constexpr int kSteps = 1024;
+  std::array<float, kSteps + 1> points;
+  NormalTable() {
+    double square = 0;
+    for (int i = 0; i <= kSteps; ++i) {
+      const double part = std::clamp(static_cast<double>(i) / kSteps, 0.2 / kSteps, 1 - 0.2 / kSteps);
+      double low = -6, high = 6;
+      for (int k = 0; k < 50; ++k) {
+        const double middle = 0.5 * (low + high);
+        (0.5 * std::erfc(-middle / std::sqrt(2.0)) < part ? low : high) = middle;
+      }
+      points[static_cast<std::size_t>(i)] = static_cast<float>(low);
+    }
+    for (std::size_t i = 0; i < kSteps; ++i) square += (points[i] * points[i] + points[i] * points[i + 1] + points[i + 1] * points[i + 1]) / 3.0 / kSteps;
+    for (auto& p : points) p = static_cast<float>(p / std::sqrt(square));
+  }
+};
+const NormalTable normalTable;
+
+inline double quickNormal(Random& random) {
+  const double x = random.uniform() * NormalTable::kSteps;
+  const auto i = static_cast<std::size_t>(x);
+  return normalTable.points[i] + (x - static_cast<double>(i)) * (normalTable.points[i + 1] - normalTable.points[i]);
+}
+}  // namespace
+
 void Jet::setRate(double r) {
   rate = r;
   step = std::clamp(static_cast<int>(std::lround(kStep * r / 176400)), 4, kStep);
@@ -37,7 +90,20 @@ void Jet::Column::begin(const AirColumn& column, double r) {
   ratio = r;
   slots = (column.modeCount + kLanes - 1) / kLanes * kLanes;
   for (Bank* b : {&xx, &xz, &xp, &zx, &zz, &zp, &x, &z, &outX, &outZ, &openX, &openZ}) b->fill(0);
-  tunedCover = 1e9;
+  tunedCover = anchorCover = 1e9;
+  anchorRatio = r;
+  for (Bank* b : {&bend, &turn, &decay, &cosine, &sine, &shrink, &slant, &lean, &pushX, &pushZ}) b->fill(0);
+  mostBend = 0;
+  for (int m = 0; m < column.modeCount; ++m) {
+    const auto& mode = column.modes[m];
+    const auto k = static_cast<std::size_t>(m);
+    bend[k] = static_cast<float>(mode.bend);
+    mostBend = std::max(mostBend, std::abs(mode.bend));
+    outX[k] = static_cast<float>(mode.fromVelocity);
+    outZ[k] = static_cast<float>(mode.fromDisplacement);
+    openX[k] = static_cast<float>(mode.holesFromVelocity);
+    openZ[k] = static_cast<float>(mode.holesFromDisplacement);
+  }
 }
 
 void Jet::change(const AirColumn& column, double r, double seconds) {
@@ -47,19 +113,20 @@ void Jet::change(const AirColumn& column, double r, double seconds) {
   fadeStep = 1 / std::max(seconds * rate, 1.0);
 }
 
-Jet::Column::Sound Jet::Column::step(double p) {
-  double v[kLanes] = {}, r[kLanes] = {}, o[kLanes] = {};
-  for (int m = 0; m < slots; m += kLanes)
-    for (int l = 0; l < kLanes; ++l) {
-      const auto k = static_cast<std::size_t>(m + l);
-      const double newX = xx[k] * x[k] + xz[k] * z[k] + xp[k] * p;
-      z[k] = zx[k] * x[k] + zz[k] * z[k] + zp[k] * p;
-      x[k] = newX;
-      v[l] += newX;
-      r[l] += outX[k] * newX + outZ[k] * z[k];
-      o[l] += openX[k] * newX + openZ[k] * z[k];
-    }
-  return {v[0] + v[1] + v[2] + v[3], r[0] + r[1] + r[2] + r[3], o[0] + o[1] + o[2] + o[3]};
+Jet::Column::Sound Jet::Column::step(float pressure) {
+  const F4 p = F4::all(pressure);
+  F4 v = F4::all(0), r = v, o = v;
+  for (std::size_t k = 0; k < static_cast<std::size_t>(slots); k += kLanes) {
+    const F4 wasX = F4::load(&x[k]), wasZ = F4::load(&z[k]);
+    const F4 newX = F4::load(&xx[k]) * wasX + F4::load(&xz[k]) * wasZ + F4::load(&xp[k]) * p;
+    const F4 newZ = F4::load(&zx[k]) * wasX + F4::load(&zz[k]) * wasZ + F4::load(&zp[k]) * p;
+    newX.store(&x[k]);
+    newZ.store(&z[k]);
+    v = v + newX;
+    r = r + F4::load(&outX[k]) * newX + F4::load(&outZ[k]) * newZ;
+    o = o + F4::load(&openX[k]) * newX + F4::load(&openZ[k]) * newZ;
+  }
+  return {sum(v), sum(r), sum(o)};
 }
 
 Jet::Drive Jet::driveFor(const Hold& h) const {
@@ -77,28 +144,51 @@ Jet::Drive Jet::driveFor(const Hold& h) const {
   return d;
 }
 
-// The lips' cover and the tuning move the resonances.
+// The lips' cover and the tuning move the resonances: each one's frequency by exp(l), its damping with it.
 void Jet::tune(Column& c, double cover) {
   if (cover == c.tunedCover && c.ratio == c.tunedRatio) return;
   c.tunedCover = cover;
   c.tunedRatio = c.ratio;
+  double all = std::log(c.ratio / c.anchorRatio), each = std::log(2.0) / 1200 * (cover - c.anchorCover);
+  if (!(std::abs(all) + std::abs(each) * c.mostBend < 0.02)) {
+    c.anchor(cover, rate);
+    all = each = 0;
+  }
+  const F4 one = F4::all(1), half_ = F4::all(0.5f), sixth = F4::all(1.f / 6), a = F4::all(static_cast<float>(all)), b = F4::all(static_cast<float>(each)), zero = F4::all(0);
+  for (std::size_t k = 0; k < static_cast<std::size_t>(c.slots); k += kLanes) {
+    const F4 l = a + b * F4::load(&c.bend[k]), l2 = half_ * l * l, l3 = sixth * l * l * l;
+    const F4 more = l + l2 + l3, less = one - l + l2 - l3;             // exp(l) - 1, exp(-l)
+    const F4 t = F4::load(&c.turn[k]) * more, t2 = t * t, d = F4::load(&c.decay[k]) * more;
+    const F4 cosT = one - half_ * t2, sinT = t - sixth * t * t2;
+    const F4 e = F4::load(&c.shrink[k]) * (one - d + half_ * d * d);
+    const F4 cs = e * (F4::load(&c.cosine[k]) * cosT - F4::load(&c.sine[k]) * sinT), sn = e * (F4::load(&c.sine[k]) * cosT + F4::load(&c.cosine[k]) * sinT);
+    const F4 slanted = F4::load(&c.slant[k]) * sn, leaning = F4::load(&c.lean[k]) * sn, zz = cs + slanted;
+    (cs - slanted).store(&c.xx[k]);
+    (zero - leaning).store(&c.xz[k]);
+    (F4::load(&c.pushX[k]) * sn * less).store(&c.xp[k]);
+    leaning.store(&c.zx[k]);
+    zz.store(&c.zz[k]);
+    (F4::load(&c.pushZ[k]) * (one - zz) * less).store(&c.zp[k]);
+  }
+}
+
+void Jet::Column::anchor(double cover, double rate) {
+  anchorCover = cover;
+  anchorRatio = ratio;
   const double dt = 1 / rate;
-  for (int m = 0; m < c.air->modeCount; ++m) {
-    const auto& mode = c.air->modes[m];
+  for (int m = 0; m < air->modeCount; ++m) {
+    const auto& mode = air->modes[m];
     const auto k = static_cast<std::size_t>(m);
-    const double w = 2 * kPi * mode.hz * c.ratio * std::exp2(mode.bend * cover / 1200), g = w / (2 * mode.q), wd = std::sqrt(w * w - g * g);
-    const double e = std::exp(-g * dt), cs = std::cos(wd * dt), sn = std::sin(wd * dt);
-    // z is kept times w, so that both states are velocities of the same size.
-    c.xx[k] = e * (cs - g / wd * sn);
-    c.xz[k] = -e * w / wd * sn;
-    c.xp[k] = mode.strength * e * sn / wd;
-    c.zx[k] = e * w / wd * sn;
-    c.zz[k] = e * (cs + g / wd * sn);
-    c.zp[k] = mode.strength / w * (1 - c.zz[k]);
-    c.outX[k] = mode.fromVelocity;
-    c.outZ[k] = mode.fromDisplacement;
-    c.openX[k] = mode.holesFromVelocity;
-    c.openZ[k] = mode.holesFromDisplacement;
+    const double w = 2 * kPi * mode.hz * ratio * std::exp2(mode.bend * cover / 1200), g = w / (2 * mode.q), wd = std::sqrt(w * w - g * g);
+    turn[k] = static_cast<float>(wd * dt);
+    decay[k] = static_cast<float>(g * dt);
+    cosine[k] = static_cast<float>(std::cos(wd * dt));
+    sine[k] = static_cast<float>(std::sin(wd * dt));
+    shrink[k] = static_cast<float>(std::exp(-g * dt));
+    slant[k] = static_cast<float>(g / wd);
+    lean[k] = static_cast<float>(w / wd);          // z is kept times w, so that both states are velocities of the same size
+    pushX[k] = static_cast<float>(mode.strength / wd);
+    pushZ[k] = static_cast<float>(mode.strength / w);
   }
 }
 
@@ -114,16 +204,23 @@ void Jet::shapeKernel(const Hold& h) {
   half = std::max(half, 0);
   spread = std::clamp(spread, 0.5, (half + 1) / 2.0 + 0.5);
   const double q = 1 / (spread * spread);
-  double value = 1, down = std::exp(-0.5 * q), sum = 1;
-  const double faster = std::exp(-q);
-  kernel[static_cast<std::size_t>(half)] = 1;
-  for (int i = 1; i <= half; ++i) {
-    value *= down;
-    down *= faster;
-    kernel[static_cast<std::size_t>(half - i)] = kernel[static_cast<std::size_t>(half + i)] = static_cast<float>(value);
-    sum += 2 * value;
+  float* const middle = kernel.data() + half;
+  alignas(16) float first[4], ratio[4];
+  for (int i = 0; i < 4; ++i) {
+    first[i] = static_cast<float>(std::exp(-0.5 * q * i * i));
+    ratio[i] = static_cast<float>(std::exp(-0.5 * q * (8 * i + 16)));      // to the one four further on
   }
-  for (int i = 0; i <= 2 * half; ++i) kernel[static_cast<std::size_t>(i)] /= static_cast<float>(sum);
+  F4 value = F4::load(first), down = F4::load(ratio);
+  const F4 faster = F4::all(static_cast<float>(std::exp(-16 * q)));
+  for (int i = 0; i <= half; i += 4) {
+    value.store(middle + i);
+    value = value * down;
+    down = down * faster;
+  }
+  double total = 0;
+  for (int i = 1; i <= half; ++i) total += middle[i];
+  const float scale = static_cast<float>(1 / (1 + 2 * total));
+  for (int i = 0; i <= half; ++i) middle[i] = middle[-i] = middle[i] * scale;
   lastCentre = -1;
 }
 
@@ -131,18 +228,7 @@ void Jet::shapeKernel(const Hold& h) {
 double Jet::arriving(std::int64_t centre) const {
   if (centre + half < 0) return 0;
   const float* v = past.data() + ((centre - half) & (kMost - 1));
-  const float* k = kernel.data();
-  const int n = 2 * half + 1;
-  float a = 0, b = 0, c = 0, d = 0;       // four sums, so that it can run four at a time
-  int i = 0;
-  for (; i + 4 <= n; i += 4) {
-    a += k[i] * v[i];
-    b += k[i + 1] * v[i + 1];
-    c += k[i + 2] * v[i + 2];
-    d += k[i + 3] * v[i + 3];
-  }
-  for (; i < n; ++i) a += k[i] * v[i];
-  return (a + b) + (c + d);
+  return dot(kernel.data(), v, 2 * half + 1);
 }
 
 void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
@@ -176,7 +262,7 @@ void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
 
     if (noise > 0) {
       auto& oldest = puffs[static_cast<std::size_t>(puffAt)];
-      const double fresh = random.normal();
+      const double fresh = quickNormal(random);
       puffSum += fresh - oldest;
       oldest = fresh;
       puffAt = puffAt + 1 == puffCount ? 0 : puffAt + 1;
@@ -194,15 +280,15 @@ void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
       bent += drive.nudge * std::sin(nudgePhase);
     }
 
-    const double push = drive.push * std::tanh(bent - drive.aim);
+    const double push = drive.push * quickTanh(bent - drive.aim);
     double p = first ? 0 : push - pushed;
     pushed = push;
     p -= loss * velocity * std::abs(velocity);
 
-    Column::Sound sound = columns[on].step(p);
+    Column::Sound sound = columns[on].step(static_cast<float>(p));
     if (fade < 1) {
       // Both are driven by the same pressure while one takes over from the other.
-      const Column::Sound last = columns[1 - on].step(p);
+      const Column::Sound last = columns[1 - on].step(static_cast<float>(p));
       const double part = 0.5 - 0.5 * std::cos(kPi * fade);
       sound.hole = last.hole + (sound.hole - last.hole) * part;
       sound.radiated = last.radiated + (sound.radiated - last.radiated) * part;
@@ -213,7 +299,7 @@ void Jet::run(const Hold& to, double* radiated, double* hole, double* open) {
     // The jet switching sides of the edge is heard by itself too, at the lips. It switches
     // more sharply than its push on the air column shows, so this has the overtones
     // that the tube's resonances leave out. It drives nothing.
-    const double flips = drive.push * std::tanh(kEdgeSharpness * (bent - drive.aim)), change = first ? 0 : flips - flipped;
+    const double flips = drive.push * quickTanh(kEdgeSharpness * (bent - drive.aim)), change = first ? 0 : flips - flipped;
     flipped = flips;
     edge1 += (change - edge1) * edgeKeep;
     const double once = change - edge1;
@@ -234,7 +320,7 @@ double Jet::energy() const {
   double sum = 0;
   for (const Column& c : columns)
     if (&c == &columns[on] || changing())
-      for (std::size_t k = 0; k < static_cast<std::size_t>(c.slots); ++k) sum += c.x[k] * c.x[k] + c.z[k] * c.z[k];
+      for (std::size_t k = 0; k < static_cast<std::size_t>(c.slots); ++k) sum += static_cast<double>(c.x[k]) * c.x[k] + static_cast<double>(c.z[k]) * c.z[k];
   return sum;
 }
 
