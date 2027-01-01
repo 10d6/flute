@@ -29,7 +29,10 @@
         "mic.seat": 0,
         "voiceMode": "Poly"
       },
-      "pan": 0.05
+      "pan": 0.05,
+      "unlinked": [
+        "voiceMode"
+      ]
     },
     {
       "preset": "init",

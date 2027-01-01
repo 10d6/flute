@@ -38,6 +38,7 @@
   ],
   "links": {
     "params": [
+      "voiceMode",
       "dynamics",
       "attack",
       "release",
@@ -59,6 +60,7 @@
       "mic.aim"
     ],
     "default": [
+      "voiceMode",
       "dynamics",
       "attack",
       "vibrato.depth",

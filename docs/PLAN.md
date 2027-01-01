@@ -328,6 +328,8 @@ written confirmation before a commercial release.
 - **A voice panned to the right by its own LFO** would have lost its room, as the kit's level was worked out from the left. Both sides count now.
 - **Speed:** four flutes run at 8x real time natively, one at about 25. `bench-web.cjs` can't play a multi, so in the browser it is an estimate: about 4x. For PR 12.
 - **No keyswitches:** nothing here needs one yet.
+- **Voicing Mode is linked by default** (the owner asked). The Poly players in *Flute Choir* and *Solo and Flutes* start unlinked for it, or turning Link on would leave
+  them one note of their chords.
 
 ## Listening log
 

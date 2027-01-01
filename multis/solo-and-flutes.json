@@ -30,7 +30,10 @@
         "voiceMode": "Poly",
         "dynamics": 25
       },
-      "pan": -0.35
+      "pan": -0.35,
+      "unlinked": [
+        "voiceMode"
+      ]
     }
   ],
   "zones": [
