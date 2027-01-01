@@ -68,7 +68,7 @@ static void edge() {
     f.render(x.data(), static_cast<int>(x.size()));
     double sum = 0;
     const std::size_t from = static_cast<std::size_t>(0.6 * kRate);
-    for (std::size_t i = from; i < x.size(); ++i) sum += x[i] * x[i];
+    for (std::size_t i = from; i < x.size(); ++i) sum += static_cast<double>(x[i]) * x[i];
     return 10 * std::log10(sum / static_cast<double>(x.size() - from) + 1e-12);
   };
   const double aims[] = {-0.2, -0.1, 0.1, 0.2}, moves[] = {-0.06, -0.04, -0.02, 0.02, 0.04, 0.06};
