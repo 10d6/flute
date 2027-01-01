@@ -14,6 +14,7 @@ to achieve, and what is already known. Update it in every PR.
   playing. `src/Synth.cpp` connects it to the kit. One voice is one player.
 - In it: `Flute.h` has the signal path; `Player.h` what the player does; `Jet.h`
   the oscillation, jet and air column together; `Mics.h` the microphones.
+  `Simd.h` is four floats at a time, the same on every compiler: don't add fast-math.
 - `tests/model_test.cpp` holds it to the research model. Where a later PR
   improves on the research, change the limit or the reference on purpose and
   say so, rather than loosening it.

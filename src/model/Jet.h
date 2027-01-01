@@ -11,6 +11,7 @@
 #include <array>
 
 #include "Player.h"
+#include "Simd.h"
 
 namespace flute {
 
@@ -63,15 +64,19 @@ class Jet {
 
   // An air column. Each resonance moves one sample at a time exactly, for a
   // pressure held over the sample.
-  using Bank = std::array<double, kSlots>;
+  using Bank = std::array<float, kSlots>;
   struct Column {
     void begin(const AirColumn& column, double ratio);
+    void anchor(double cover, double rate);
     struct Sound { double hole, radiated, open; };
-    Sound step(double pressure);
+    Sound step(float pressure);
     alignas(16) Bank xx{}, xz{}, xp{}, zx{}, zz{}, zp{}, x{}, z{}, outX{}, outZ{}, openX{}, openZ{};
     const AirColumn* air = nullptr;
     int slots = 0;
     double ratio = 1, tunedCover = 1e9, tunedRatio = 0;
+    // Where the resonances were last worked out in full. From there, small moves are small turns.
+    double anchorCover = 1e9, anchorRatio = 1, mostBend = 0;
+    alignas(16) Bank bend{}, turn{}, decay{}, cosine{}, sine{}, shrink{}, slant{}, lean{}, pushX{}, pushZ{};
   };
   // The one sounding, and the one before it. Each radiates its own vibration
   // through its own holes; feeding one with the other's gives spikes.
@@ -81,7 +86,7 @@ class Jet {
 
   std::array<float, 2 * kMost> past{};    // the hole's velocity, twice over so that it is always contiguous
   std::int64_t now = 0;                           // samples since the start
-  std::array<float, kMost> kernel{};
+  std::array<float, kMost + 8> kernel{};
   int half = 0;
   std::int64_t lastCentre = -1;
   double lastArrived = 0;

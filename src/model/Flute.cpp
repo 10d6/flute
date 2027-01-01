@@ -174,19 +174,11 @@ void Flute::render(float* whole, float* lips, float* open, int frames) {
       ++used;
       at = at + 1 == kHistory ? 0 : at + 1;
     }
-    for (std::size_t s = 0; s < sounds; ++s) {
-      const float* x = past[s].data() + at + kHistory - n;
-      float a = 0, b = 0, c = 0, d = 0;
-      int j = 0;
-      for (; j + 4 <= n; j += 4) {
-        a += taps[static_cast<std::size_t>(j)] * x[j];
-        b += taps[static_cast<std::size_t>(j + 1)] * x[j + 1];
-        c += taps[static_cast<std::size_t>(j + 2)] * x[j + 2];
-        d += taps[static_cast<std::size_t>(j + 3)] * x[j + 3];
-      }
-      for (; j < n; ++j) a += taps[static_cast<std::size_t>(j)] * x[j];
-      outs[s][i] = static_cast<float>(rumble[s][1].process(rumble[s][0].process((a + b) + (c + d))));
-    }
+    const std::size_t oldest = static_cast<std::size_t>(at + kHistory - n);
+    double filtered[kSounds];
+    if (sounds == 1) filtered[0] = dot(taps.data(), past[0].data() + oldest, n);
+    else dot3(taps.data(), past[0].data() + oldest, past[1].data() + oldest, past[2].data() + oldest, n, filtered);
+    for (std::size_t s = 0; s < sounds; ++s) outs[s][i] = static_cast<float>(rumble[s][1].process(rumble[s][0].process(filtered[s])));
   }
 }
 

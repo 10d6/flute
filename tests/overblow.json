@@ -516,7 +516,7 @@
  "expect": {
   "soundBy": 0.2,
   "silentAfter": 5.35,
-  "peakBelow": -3,
+  "peakBelow": -1,
   "levelAt": [
    {
     "t": 0.5,

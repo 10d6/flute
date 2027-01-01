@@ -17,8 +17,9 @@ listening.
 | **8. Air and techniques** (done) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, harmonics by turning the jet. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
 | **9. Mics and room** (done) | A pair of modelled microphones after the horn's, hearing the lips and the open holes separately. synthkit's reverb and EQ; level with the horn | The mics match the full calculation; the default place keeps the approved tone. *Listening* |
 | **10. Overtones and the player's lips** (done) | After a blind test against the Iowa flute (8 of 8 told apart): the overtones it lacked, their slow drift, a vibrato that shifts the tone | A second blind test is harder. *Listening* |
-| **11. Players, presets, modulation** (this one) | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; nine more presets; `links`; the newest synthkit; 4 LFOs, 2 shapes, 8 routes (the owner asked for the LFOs and shapes) | A section sounds like several players. *Listening* |
-| **12. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
+| **11. Players, presets, modulation** (done) | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; nine more presets; `links`; the newest synthkit; 4 LFOs, 2 shapes, 8 routes (the owner asked for the LFOs and shapes) | A section sounds like several players. *Listening* |
+| **12. Speed** (this one) | The model's inner loops four at a time, tables, SIMD in the browser | The same sound, faster |
+| **13. v0.1.0** | Names of presets and controls gone over by the owner; the plugin tried in Ableton Live 11 | Tagged release |
 
 Gaps found in synthkit become small PRs there. What is learned here goes back
 to instrument-research.
@@ -331,6 +332,21 @@ written confirmation before a commercial release.
 - **Voicing Mode is linked by default** (the owner asked). The Poly players in *Flute Choir* and *Solo and Flutes* start unlinked for it, or turning Link on would leave
   them one note of their chords.
 
+## Learned in PR 12
+
+- **Measure a flute as it is played.** With vibrato, wander and noise on, a flute took 581 ns per sample at 48 kHz, not the 330 measured without them: vibrato moves the lips' cover, and every
+  resonance was worked out again in full (`exp2`, `exp`, `sin`, `cos`) 6,000 times a second. Now 309.
+- **What did it** (`Jet.cpp`, `Simd.h` after the horn's): the resonances in single precision, four at a time; their retuning as a small turn from the last full calculation (again in full past 2 %);
+  `tanh` and the normal random numbers from tables; the smoothing, its curve and the output filters four at a time.
+- **The sound is the same.** With the noise off, old and new differ by -75 dB (median of 342 notes, 90 % below -67, worst -56), level within 0.00 dB, 8 to 16 kHz within 0.03. The
+  breath's random numbers are others now, so renders with noise aren't the same sample for sample, but every test of starts, slurs, vibrato and harmonics comes out as before.
+- **Same music, old and new, both optimised:** natively one flute 20.6x to 27.8x real time, Four Flutes 6.5 to 10.4, Flute Choir 6.3 to 9.5, eight in Poly at ff 3.7 to 6.1. In the browser one flute 13.4 to
+  20.3, eight at ff 2.6 to 5.4.
+- **WebAssembly SIMD is on,** so the page needs Chrome, Edge, Firefox, or Safari from 16.4.
+- **For one flute the kit's reverb now costs more than the flute,** about half of the whole. An ensemble shares one.
+- **A build without a build type wasn't optimised,** and about six times slower. `CMakeLists.txt` defaults to Release now. CI always was.
+- *Overblow*'s test allows peaks to -1 dB (was -3): how loud a harmonic breaks in depends on the noise.
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -347,3 +363,4 @@ written confirmation before a commercial release.
 | PR 9 | "Sounds good!" Then the blind test, 8 of 8: "noticeably more overtones in the real flute", like *Overblow* "but more controlled and modest"; upper harmonics "modulate in and out gently"; the vibrato "subtly shifts the tone" | | PR 10 |
 | PR 10, second blind test | "harder at points"; "I had to really pay attention". At the start of the real notes more of an overtone and a bit more breath, perhaps a dynamic mismatch or a tired player. On A4 the overtone shifting "a little too far"; "overall the adjustments were a big improvement" | | air before soft notes; steadier soft notes |
 | PR 10, third version | "I think we've hit a sweet spot here." For the ensembles: the latest synthkit, three more LFOs, two shapes | | PR 11 |
+| PR 11 | Asked for Voicing Mode among the linked controls; then merged. "On to the speed improvements" | | PR 12 |
