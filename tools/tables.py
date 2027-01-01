@@ -9,7 +9,7 @@ Generates the flute's tables and reference numbers from the research model.
 The model lives in 10d6/instrument-research (tools/analysis/flute_*.py; private). Its commit is recorded in what
 this writes. The reference notes have no vibrato or wander.
 
-Usage (needs numpy, scipy, numba; about 2 minutes on two cores):
+Usage (needs numpy, scipy, numba; about 15 seconds on two cores once compiled):
   python3 tools/tables.py ../instrument-research            write the files
   python3 tools/tables.py ../instrument-research --check    make them again and compare with the ones here
 """
