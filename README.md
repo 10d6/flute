@@ -44,6 +44,9 @@ flute, from the lips to the foot, and *Distance* brings the room in.
 
 **Room:** *Amount* sets how much of it there is at 1.5 m.
 
+**Ensembles** (in the sound menu): Two Flutes, Four Flutes, Flutes in Octaves, Flute Choir, Solo and Flutes. Each player is a voice of its own with
+its own seat. *Player* picks who it is, and *Looseness* how far they differ: in tuning, strength, timing, vibrato and sound.
+
 ## Building
 
 ```

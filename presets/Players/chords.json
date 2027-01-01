@@ -1,0 +1,15 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Flute Chords",
+  "params": {
+    "voiceMode": 2,
+    "player.loose": 50,
+    "dynamics": 42,
+    "mic.angle": -30,
+    "mic.distance": 2.5,
+    "mic.width": 100,
+    "room.amount": 36
+  }
+}

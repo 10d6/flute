@@ -270,8 +270,9 @@ class Note {
   void setFlutter(const Flutter& v) { flutter = v; }
   void setOverblow(double v) { overblow = v; }   // from the next moveTo or slur
   // The slur's help without a slur: the player makes sure of the note.
-  void steer() {
-    if (sinceSlur < 0) sinceSlur = placed = 0, leap = 1;
+  // how firmly: 1 as in a slur.
+  void steer(double firmly = 1) {
+    if (sinceSlur < 0) sinceSlur = placed = 0, leap = firmly;
   }
 
   // The breath falls away over `seconds`.

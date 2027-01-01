@@ -1,0 +1,51 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Slow Swell",
+  "params": {
+    "dynamics": 15,
+    "dynamics.vel": 20,
+    "attack": 20,
+    "vibrato.depth": 80,
+    "overtones": 90,
+    "room.amount": 48,
+    "shape1.length": 3,
+    "shape1.trigger": 0,
+    "shape1.loop": 3
+  },
+  "mod": [
+    {
+      "src": "shape1",
+      "dst": "dynamics",
+      "amt": 0.7
+    },
+    {
+      "src": "shape1",
+      "dst": "overtones",
+      "amt": 0.15
+    }
+  ],
+  "shapes": [
+    {
+      "curves": [
+        {
+          "points": [
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

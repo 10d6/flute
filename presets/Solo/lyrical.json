@@ -1,0 +1,17 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Lyrical",
+  "params": {
+    "dynamics": 45,
+    "attack": 40,
+    "vibrato.depth": 95,
+    "vibrato.rate": 4.9,
+    "vibrato.delay": 0.25,
+    "release": 0.18,
+    "mic.distance": 1.8,
+    "room.amount": 42,
+    "room.space": 2
+  }
+}

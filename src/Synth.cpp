@@ -24,7 +24,11 @@ struct Player : Voice {
 
   void prepare(const PrepareInfo& info) override;
   void start(const NoteOn& n, const StartInfo& s) override;
-  void release() override { held = false; }
+  void release() override {
+    held = false;
+    sinceRelease = 0;
+  }
+  void renderPart(VoiceContext& ctx, Buffer& out, int from, int frames);
   void render(VoiceContext& ctx, Buffer& out) override;
   bool active() const override;
 
@@ -44,11 +48,17 @@ struct Player : Voice {
   int note = 72;                // the fingering: the nearest semitone to the key's pitch
   bool gliding = false;         // the fingers run through the notes on the way
   float velocity = 0;
+  // Players aren't machines: with `player.loose` each has a tuning, a strength, a sense of time, a vibrato and
+  // a sound of their own, and no note of theirs is quite like the last.
+  bool fresh = false;
+  int next = 60;                                   // the note asked for, when this player gets there
+  int lag = 0, elapsed = 0, sinceRelease = 0;      // samples: how late this note comes (and ends), and how long ago the keys moved
+  double tuning = 0, nextTuning = 0, stronger = 0, faster = 1, deeper = 1, brighter = 1, airier = 1, lastRatio = 1;
   float sampleRate = 48000;
 };
 
 struct ConcertFlute : Synth {
-  Param dynamics, velLoudness, attack, velAttack, release, steady, wander, overtones;
+  Param dynamics, velLoudness, attack, velAttack, release, steady, wander, overtones, player, loose;
   Param vibratoDepth, vibratoRate, vibratoDelay;
   Param air, puff, flutter, flutterRate, flutterLength, overblow;
   Param micOn, micAim, micAngle, micHeight, micDistance, micWidth, sway, seat;
@@ -65,6 +75,8 @@ struct ConcertFlute : Synth {
     steady = b.add("steady").name("Pitch Correction").range(0, 100).def(50).unit("%").group("Player");
     wander = b.add("wander").name("Wander").range(0, 200).def(100).unit("%").modulatable().group("Player");
     overtones = b.add("overtones").name("Overtones").range(0, 300).def(100).unit("%").modulatable().group("Player");
+    player = b.add("player").name("Player").choices({"1", "2", "3", "4", "5", "6", "7", "8"}).def(0).group("Player");
+    loose = b.add("player.loose").name("Looseness").range(0, 100).def(0).unit("%").group("Player");
     vibratoDepth = b.add("vibrato.depth").name("Vibrato").range(0, 150).def(70).unit("%").modulatable().group("Vibrato");
     vibratoRate = b.add("vibrato.rate").name("Vibrato Rate").range(3, 8).def(4.8).unit("Hz").modulatable().group("Vibrato");
     vibratoDelay = b.add("vibrato.delay").name("Vibrato Delay").range(0, 2).def(0.35).unit("s").group("Vibrato");
@@ -124,8 +136,8 @@ struct ConcertFlute : Synth {
   std::vector<Feed> feeds;
   std::array<float, kControlBlock> feed{};
   // The kit turns voices down after `render` (a zone's fade, a stolen voice). It doesn't say by how much, so that
-  // is found from what the voices wrote to the left and what came out of it.
-  std::array<float, kControlBlock> wrote{};
+  // is found from what the voices wrote and what came out of it.
+  std::array<float, kControlBlock> wrote{}, wroteRight{};
   float kitLevel = 1;
   double swayed = 0;       // s, for the sway
 
@@ -145,9 +157,9 @@ struct ConcertFlute : Synth {
     p.spacing = ctx.get(micWidth) / 100;
     p.seat = ctx.get(seat);
     // The player isn't still: a few slow swings that never line up.
-    const double much = ctx.get(sway) / 100 * 8;   // degrees
-    p.turn = much * (0.6 * std::sin(1.13 * swayed) + 0.4 * std::sin(2.71 * swayed + 1));
-    p.tilt = 0.5 * much * (0.6 * std::sin(0.83 * swayed + 2) + 0.4 * std::sin(2.09 * swayed));
+    const double much = ctx.get(sway) / 100 * 8, when = swayed + 17.3 * ctx.choice(player);   // degrees, s
+    p.turn = much * (0.6 * std::sin(1.13 * when) + 0.4 * std::sin(2.71 * when + 1));
+    p.tilt = 0.5 * much * (0.6 * std::sin(0.83 * when + 2) + 0.4 * std::sin(2.09 * when));
     return p;
   }
 };
@@ -166,11 +178,14 @@ void Player::prepare(const PrepareInfo& info) {
   }
   playing = -1;
   held = waiting = slurred = gliding = false;
+  lag = 0;
 }
 
 // The note begins in render(), where the parameters can be read.
 void Player::start(const NoteOn& n, const StartInfo& s) {
-  note = static_cast<int>(std::lround(s.pitch));
+  next = static_cast<int>(std::lround(s.pitch));
+  fresh = true;
+  elapsed = 0;
   velocity = n.vel;
   slurred = s.legato && playing >= 0 && instruments[static_cast<std::size_t>(playing)].flute.blowing();
   held = waiting = true;
@@ -183,16 +198,62 @@ bool Player::active() const {
   return false;
 }
 
+// A number for a player, much the same as a normal one, always the same for the same player.
+static double trait(int player, int which) {
+  flute::Random r;
+  r.seed(static_cast<std::uint32_t>(player * 101 + which * 7919 + 13));
+  r.uniform();
+  return std::clamp(r.normal(), -1.5, 1.5);
+}
+
 void Player::render(VoiceContext& ctx, Buffer& out) {
+  if (fresh) {   // who plays it, and how
+    fresh = false;
+    const double much = ctx.get(synth.loose) / 100;
+    const int who = ctx.choice(synth.player) + static_cast<int>(chair);
+    nextTuning = stronger = 0;
+    lag = 0;
+    faster = deeper = brighter = airier = 1;
+    if (much > 0) {
+      const auto chance = [this] { return std::clamp(std::sqrt(-2 * std::log(rng().uniform() + 1e-9)) * std::cos(6.2831853 * rng().uniform()), -2.0, 2.0); };
+      for (int i = 0; i < ctx.choice(synth.player) * 7; ++i) rng().uniform();   // the kit gives every part of a multi the same chances
+      nextTuning = much * (0.07 * trait(who, 1) + 0.04 * chance());   // semitones
+      lag = static_cast<int>(std::clamp(much * (0.016 + 0.008 * trait(who, 2) + 0.008 * chance()), 0.0, 0.04) * sampleRate);
+      stronger = much * (0.07 * trait(who, 3) + 0.03 * chance());
+      faster = 1 + 0.1 * much * trait(who, 4);
+      deeper = std::exp(0.35 * much * trait(who, 5));
+      brighter = std::exp(0.5 * much * trait(who, 6));
+      airier = std::exp(0.35 * much * trait(who, 7));
+    }
+  }
+
+  // A late player's note starts and ends on its own sample, wherever the blocks fall.
+  for (int from = 0; from < out.frames;) {
+    int n = out.frames - from;
+    if (waiting && elapsed < lag) n = std::min(n, lag - elapsed);
+    if (!held && sinceRelease < lag) n = std::min(n, lag - sinceRelease);
+    renderPart(ctx, out, from, n);
+    from += n;
+  }
+}
+
+void Player::renderPart(VoiceContext& ctx, Buffer& out, int from, int frames) {
+  const double seconds = frames / static_cast<double>(sampleRate);
   // Velocity bends the dynamics knob's travel, so its ends stay pp and ff.
   const float touch = velocity - 0.63f;   // 80 of 127 changes nothing
   const float knob = ctx.get(synth.dynamics) / 100, bend = 9 * touch * ctx.get(synth.velLoudness) / 100;
-  const double loudness = std::pow(std::max(knob, 0.f), std::exp2(-bend));
+  const double loudness = std::clamp(std::pow(std::max(knob, 0.f), std::exp2(-bend)) + stronger, 0.0, 1.0);
 
   // With glide the pitch is still on its way from the last note, and the
   // fingers follow it, one semitone at a time.
   const double pitch = 69 + 12 * std::log2(ctx.pitchHz() / 440);
-  if (waiting) {
+  const bool late = waiting && elapsed < lag;   // the key is down, but this player isn't there yet
+  if (waiting) elapsed += frames;
+  if (late) {
+    // The last note goes on as it was, whatever the keys do meanwhile.
+  } else if (waiting) {
+    note = next;
+    tuning = nextTuning;
     target = note;
     gliding = slurred && std::abs(pitch - target) > 0.6;
     if (gliding) note = static_cast<int>(std::lround(pitch));
@@ -206,14 +267,17 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
   const double overblown = ctx.get(synth.overblow) / 100;
   // Scales, A4, bend, vibrato: the tube a little shorter or longer than the
   // fingering's. And the player's own tuning.
-  const double ratio = playable ? ctx.pitchHz() / flute::nominalHz(note) * flute::inTune(note, loudness, ctx.get(synth.steady) / 100, overblown) : 1;
+  const double ratio = late ? lastRatio : playable ? ctx.pitchHz() / flute::nominalHz(note) * std::exp2(tuning / 12) * flute::inTune(note, loudness, ctx.get(synth.steady) / 100, overblown) : 1;
+  lastRatio = ratio;
 
-  const flute::Vibrato vibrato{ctx.get(synth.vibratoDepth) / 100, ctx.get(synth.vibratoRate), ctx.get(synth.vibratoDelay)};
+  const flute::Vibrato vibrato{ctx.get(synth.vibratoDepth) / 100 * deeper, ctx.get(synth.vibratoRate) * faster, ctx.get(synth.vibratoDelay)};
 
   const flute::Flutter fluttering{ctx.get(synth.flutter) / 100, ctx.get(synth.flutterRate), ctx.get(synth.flutterLength)};
-  const double noise = ctx.get(synth.air) / 100;
+  const double noise = ctx.get(synth.air) / 100 * airier, overtones = ctx.get(synth.overtones) / 100 * brighter;
 
-  if (waiting && slurred && playable) {
+  if (late) {
+    if (playing >= 0) instruments[static_cast<std::size_t>(playing)].flute.moveTo(loudness, ratio, seconds);
+  } else if (waiting && slurred && playable) {
     waiting = slurred = false;
     auto& now = instruments[static_cast<std::size_t>(playing)].flute;
     now.setOverblow(overblown);
@@ -239,13 +303,14 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
       style.tongue = a < 0.5 ? std::max(2 * a, 0.02) : 1 + 1.2 * (a - 0.5);   // breathed, as the research tongues, hard
       style.wander = ctx.get(synth.wander) / 100;
       style.lead = 1;
-      style.overtones = ctx.get(synth.overtones) / 100;
+      style.overtones = overtones;
       style.noise = noise;
       style.puff = ctx.get(synth.puff) / 100;
       style.flutter = fluttering;
       style.overblow = overblown;
       style.vibrato = vibrato;
-      now.flute.start(note, loudness, ratio, style, static_cast<std::uint32_t>(rng().uniform() * 2147483648.0));
+      now.flute.start(note, loudness, ratio, style, 
+                      static_cast<std::uint32_t>(rng().uniform() * 2147483648.0) + static_cast<std::uint32_t>(ctx.choice(synth.player)) * 2654435761u);
       now.mics.reset();
       now.near = ctx.on(synth.micOn) ? 1.f : 0.f;
       now.gain = kOutputPerPascal;
@@ -253,41 +318,45 @@ void Player::render(VoiceContext& ctx, Buffer& out) {
     }
   } else if (playing >= 0) {
     auto& now = instruments[static_cast<std::size_t>(playing)].flute;
-    now.setOverblow(overblown);
-    now.moveTo(loudness, ratio, static_cast<double>(out.frames) / sampleRate);
-    now.setOvertones(ctx.get(synth.overtones) / 100);
+    now.setOverblow(overblown, seconds);
+    now.moveTo(loudness, ratio, seconds);
+    now.setOvertones(overtones);
     now.setUnsteadiness(ctx.get(synth.wander) / 100, noise);
     now.setVibrato(vibrato);
     now.setFlutter(fluttering);
   }
-  if (!held && playing >= 0) instruments[static_cast<std::size_t>(playing)].flute.stop(ctx.get(synth.release));
+  if (!held) sinceRelease += frames;
+  if (!held && !late && sinceRelease > lag && playing >= 0) instruments[static_cast<std::size_t>(playing)].flute.stop(ctx.get(synth.release));
 
   const flute::View view(synth.place(ctx));
   const float wanted = ctx.on(synth.micOn) ? 1.f : 0.f, step = 1 / (0.01f * sampleRate);
-  std::array<float, kControlBlock> share{}, heard{};
+  std::array<float, kControlBlock> share{}, heard{}, heardRight{};
   for (auto& i : instruments) {
     if (i.gain <= 0 || !i.flute.sounding()) continue;
     float whole[kControlBlock], lips[kControlBlock], open[kControlBlock], left[kControlBlock], right[kControlBlock];
-    i.flute.render(whole, lips, open, out.frames);
+    i.flute.render(whole, lips, open, frames);
     i.mics.place(view, i.flute.holesAt());
-    i.mics.process(lips, open, left, right, out.frames);
-    for (int k = 0; k < out.frames; ++k) {
+    i.mics.process(lips, open, left, right, frames);
+    for (int k = 0; k < frames; ++k) {
       i.near += std::clamp(wanted - i.near, -step, step);
       const float all = whole[k] * i.gain;
       const float l = all + (left[k] * i.gain - all) * i.near;
-      out.left[k] += l;
+      out.left[from + k] += l;
+      const float r = all + (right[k] * i.gain - all) * i.near;
       heard[static_cast<std::size_t>(k)] += l;
-      out.right[k] += all + (right[k] * i.gain - all) * i.near;
+      heardRight[static_cast<std::size_t>(k)] += r;
+      out.right[from + k] += r;
       share[static_cast<std::size_t>(k)] += all;
       if (i.fade > 0) i.gain = std::max(0.f, i.gain - i.fade);
     }
   }
-  for (std::size_t k = 0; k < static_cast<std::size_t>(out.frames); ++k) {
-    synth.feed[k] += share[k];
-    synth.wrote[k] += heard[k];
+  for (std::size_t k = 0; k < static_cast<std::size_t>(frames); ++k) {
+    synth.feed[static_cast<std::size_t>(from) + k] += share[k];
+    synth.wrote[static_cast<std::size_t>(from) + k] += heard[k];
+    synth.wroteRight[static_cast<std::size_t>(from) + k] += heardRight[k];
   }
   auto& mine = synth.feeds[chair];
-  mine.last = share[static_cast<std::size_t>(out.frames - 1)];
+  mine.last = share[static_cast<std::size_t>(frames - 1)];
   mine.fed = true;
 }
 
@@ -300,6 +369,7 @@ void ConcertFlute::prepare(const PrepareInfo& info) {
   for (auto& f : feeds) f = {};
   feed.fill(0);
   wrote.fill(0);
+  wroteRight.fill(0);
   makeUp = -1;
   crowd = kitLevel = 1;
   swayed = 0;
@@ -324,14 +394,17 @@ void ConcertFlute::processGlobal(GlobalContext& ctx, Buffer& io) {
     f.fed = false;
   }
 
-  float both = 0, own = 0;
+  float both = 0, own = 0, bothRight = 0, ownRight = 0;
   for (std::size_t i = 0; i < static_cast<std::size_t>(n); ++i) {
     both += wrote[i] * io.left[i];
     own += wrote[i] * wrote[i];
-    wrote[i] = 0;
+    bothRight += wroteRight[i] * io.right[i];
+    ownRight += wroteRight[i] * wroteRight[i];
+    wrote[i] = wroteRight[i] = 0;
   }
   const float before = kitLevel;
-  if (own > 1e-12f) kitLevel = std::clamp(both / own, 0.f, 1.f);
+  // A voice panned aside is turned down on the other side only: the louder one tells.
+  if (own + ownRight > 2e-12f) kitLevel = std::clamp(std::max(both / std::max(own, 1e-12f), bothRight / std::max(ownRight, 1e-12f)), 0.f, 1.f);
 
   // Several players add up. Each gives way a little (2 dB for every doubling), so that chords don't hit the limiter.
   const float goal = std::pow(10.f, -2 * std::log2(static_cast<float>(std::max(ctx.activeVoices(), 1))) / 20);
