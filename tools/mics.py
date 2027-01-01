@@ -45,7 +45,8 @@ for a in ANGLES:
     want = D[:, int(np.argmin(np.abs(FINE - np.radians(a))))]
     was = least_squares(lambda g: np.r_[shelves(g, F) - want, .05 * g, .1 * (g - was)], was).x; G.append(was)
 G = np.array(G); W = np.array([np.dot(WEIGHTS, 10 ** (shelves(g, F) / 10)) for g in G])
-if sys.argv[1:] == ["show"]:
+if __name__ != "__main__": pass      # tools/check_mics.py uses the sphere
+elif sys.argv[1:] == ["show"]:
     print("Hz      ", *["%6d" % f for f in F])
     for i, a in enumerate(ANGLES):
         if a % 30 == 0: print("%3d want" % a, *["%6.1f" % v for v in D[:, int(a / 2.5)]]); print("     got", *["%6.1f" % v for v in shelves(G[i], F)], "| weighted %.1f dB" % (10 * np.log10(W[i])))

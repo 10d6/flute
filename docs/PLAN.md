@@ -2,8 +2,25 @@
 
 A playable concert flute from the offline model in 10d6/instrument-research
 (`docs/woodwinds/flute_model.md` there, commit `f6020cd`), built the way
-10d6/horn was. Each PR has a preview to play. PRs 3 to 7 end in a round of
-listening.
+10d6/horn was. Each PR has a preview to play.
+
+## Where things stand
+
+Everything planned for v0.1.0 is built and merged. What is left is the release: the owner goes over the names of
+presets, ensembles and controls, tries the plugin in Ableton Live 11, and says so; then tag `v0.1.0`. IDs can't change after that.
+
+**Known faults and gaps,** none of which the owner has complained about:
+- Soft low notes have less air ahead of them than a real player's, and swell in a little faster (PR 13).
+- Between 500 Hz and 1 kHz the breath is 7 to 14 dB short; on high notes at mf and ff from 1 to 2 kHz, about 10.
+- On high notes the vibrato's loudness swings about 1.5 times as far as the player's.
+- Near the top of *Overblow* two harmonics can be about equally likely, and small things decide: the noise, even an odd buffer size (PR 13).
+- Harmonics from notes above C5, and slurs at all, haven't been compared with a real flute.
+- Four Flutes, all at their loudest, push the limiter by up to 2 dB.
+- Not there: notes above C7, whistle tones, key noise, multiphonics, keyswitches.
+
+The rest of this page is a history: each part was true when it was written, and a later PR may have changed it.
+
+## The PRs
 
 | PR | What | Done when |
 |---|---|---|
@@ -18,8 +35,9 @@ listening.
 | **9. Mics and room** (done) | A pair of modelled microphones after the horn's, hearing the lips and the open holes separately. synthkit's reverb and EQ; level with the horn | The mics match the full calculation; the default place keeps the approved tone. *Listening* |
 | **10. Overtones and the player's lips** (done) | After a blind test against the Iowa flute (8 of 8 told apart): the overtones it lacked, their slow drift, a vibrato that shifts the tone | A second blind test is harder. *Listening* |
 | **11. Players, presets, modulation** (done) | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; nine more presets; `links`; the newest synthkit; 4 LFOs, 2 shapes, 8 routes (the owner asked for the LFOs and shapes) | A section sounds like several players. *Listening* |
-| **12. Speed** (this one) | The model's inner loops four at a time, tables, SIMD in the browser | The same sound, faster |
-| **13. v0.1.0** | Names of presets and controls gone over by the owner; the plugin tried in Ableton Live 11 | Tagged release |
+| **12. Speed** (done) | The model's inner loops four at a time, tables, SIMD in the browser | The same sound, faster |
+| **13. Documentation and tools** (this one) | Docs checked against the code; the scripts used along the way in `tools/`, each run again; lessons into instrument-research | Every number that was checked is right or corrected |
+| **14. v0.1.0** | Names of presets and controls gone over by the owner; the plugin tried in Ableton Live 11 | Tagged release |
 
 Gaps found in synthkit become small PRs there. What is learned here goes back
 to instrument-research.
@@ -347,6 +365,18 @@ written confirmation before a commercial release.
 - **A build without a build type wasn't optimised,** and about six times slower. `CMakeLists.txt` defaults to Release now. CI always was.
 - *Overblow*'s test allows peaks to -1 dB (was -3): how loud a harmonic breaks in depends on the noise.
 
+## Learned in PR 13
+
+No sound changed. The scripts came from a scratch folder; each was made to run from the repo and run again ([`tools/README.md`](../tools/README.md)). Most figures above came out the same. What didn't, or was new:
+
+- **Air before soft notes is shorter than PR 10 says it sounds.** Timed as the recordings were (the air above the 4th harmonic and the note each reaching 10 dB below their later level), it leads by
+  5 to 10 ms up to B5 and 64 above, where the Iowa player's leads by 80 to 130 and 160 to 290. In the last 20 ms before the note its level is right, within 3 dB (5 at most).
+- **Soft notes take about 130 ms from the key** to within 3 dB of their level, mf 59, ff 47 (medians; the slowest 143, 89 and 94).
+- **The microphones are closer to the full calculation than PR 9 says,** if only the tone counts and not the level: 0.3 to 0.7 dB rms weighted by loudness, at all seven angles tried. Over every harmonic above
+  -40 dB it is 1.9 to 4.2.
+- **Buffer sizes from 64 to 4096 give the same *Overblow*;** 1 and 37 send one note of `tests/overblow.json` to another harmonic, 2.3 dB different over the scene. In every other scene, preset and ensemble the level agrees within 0.25 dB.
+- **`mics.py` wrote its table whenever another script imported it.** Only when run now.
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -364,3 +394,4 @@ written confirmation before a commercial release.
 | PR 10, second blind test | "harder at points"; "I had to really pay attention". At the start of the real notes more of an overtone and a bit more breath, perhaps a dynamic mismatch or a tired player. On A4 the overtone shifting "a little too far"; "overall the adjustments were a big improvement" | | air before soft notes; steadier soft notes |
 | PR 10, third version | "I think we've hit a sweet spot here." For the ensembles: the latest synthkit, three more LFOs, two shapes | | PR 11 |
 | PR 11 | Asked for Voicing Mode among the linked controls; then merged. "On to the speed improvements" | | PR 12 |
+| PR 12 | Merged. Asked for documentation, tools and lessons before the release | | PR 13 |
