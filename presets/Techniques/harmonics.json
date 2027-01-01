@@ -1,0 +1,19 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Touch for Harmonics",
+  "params": {
+    "dynamics": 45,
+    "vibrato.depth": 30,
+    "overtones": 130,
+    "room.amount": 42
+  },
+  "mod": [
+    {
+      "src": "aftertouch",
+      "dst": "overblow",
+      "amt": 1
+    }
+  ]
+}

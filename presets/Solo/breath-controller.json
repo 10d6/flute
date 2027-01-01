@@ -1,0 +1,19 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Breath Controller",
+  "params": {
+    "dynamics": 0,
+    "dynamics.vel": 0,
+    "vibrato.depth": 30,
+    "room.amount": 32
+  },
+  "mod": [
+    {
+      "src": "aftertouch",
+      "dst": "vibrato.depth",
+      "amt": 0.5
+    }
+  ]
+}

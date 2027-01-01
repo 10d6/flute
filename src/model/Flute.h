@@ -52,7 +52,9 @@ class Flute {
   void moveTo(double loudness, double ratio, double seconds);
   void setOvertones(double v) { note.setOvertones(v); }
   void setUnsteadiness(double wander, double noise) { note.setWander(wander); jet.setNoise(noise); }
-  void setOverblow(double v);   // 0 to 1, see holdFor; from the next moveTo or slur
+  // 0 to 1, see holdFor; from the next moveTo or slur. seconds: since the last call. A quick jump is
+  // aimed at the harmonic it goes to, as a player would; in a slow slide each one holds on until the next takes over.
+  void setOverblow(double v, double seconds = 1);
   void setVibrato(const Vibrato& v) { note.setVibrato(v); }
   void setFlutter(const Flutter& v) { note.setFlutter(v); }
   void stop(double seconds) { note.stop(seconds); }
@@ -74,7 +76,8 @@ class Flute {
   Jet jet;
   double ratio = 1;
   int ratioSteps = 0;
-  double overblow = 0;
+  double overblow = 0, behind = 0, near = 0, cameFrom = 1;   // `behind` and `near` follow it, slowly and quickly; cameFrom: the harmonic it was last settled on
+  double jumped = 0;                  // how far it has got ahead since then
   int fingered = 72;
   int waiting = 0;                              //  a note to slur to once the fingers are free
   double waitingLoudness = 0, waitingRatio = 1;

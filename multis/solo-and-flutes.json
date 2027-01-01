@@ -1,0 +1,65 @@
+{
+  "format": "sk.multi",
+  "version": 1,
+  "synth": "concert-flute",
+  "name": "Solo and Flutes",
+  "parts": [
+    {
+      "preset": "Solo/lyrical",
+      "level": -2.3,
+      "params": {
+        "player": "1",
+        "player.loose": 50,
+        "mic.angle": -30,
+        "mic.distance": 1.3,
+        "mic.width": 100,
+        "mic.seat": 0
+      },
+      "pan": 0.05
+    },
+    {
+      "preset": "init",
+      "level": -11.3,
+      "params": {
+        "player": "2",
+        "player.loose": 50,
+        "mic.angle": -30,
+        "mic.distance": 3.5,
+        "mic.width": 100,
+        "mic.seat": -1.5,
+        "voiceMode": "Poly",
+        "dynamics": 25
+      },
+      "pan": -0.35
+    }
+  ],
+  "zones": [
+    {
+      "part": 0,
+      "key": [
+        67,
+        96
+      ],
+      "notes": "highest"
+    },
+    {
+      "part": 1,
+      "key": [
+        59,
+        96
+      ],
+      "notes": "rest"
+    }
+  ],
+  "bus": {
+    "on": true,
+    "space": "Hall",
+    "level": -3,
+    "decay": 1,
+    "size": 1,
+    "damping": 50,
+    "predelay": 15,
+    "lowCut": 60,
+    "highCut": 12000
+  }
+}

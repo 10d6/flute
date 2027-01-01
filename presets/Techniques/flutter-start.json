@@ -1,0 +1,13 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Flutter Start",
+  "params": {
+    "dynamics": 60,
+    "flutter": 85,
+    "flutter.length": 0.25,
+    "attack": 65,
+    "room.amount": 30
+  }
+}

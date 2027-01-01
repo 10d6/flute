@@ -6,6 +6,8 @@ namespace flute {
 
 static constexpr double kDistance = 1.5;    // m, where the sound is heard
 static constexpr double kRumbleHz = 80;
+static constexpr double kFirmly = 3.5;       // a jump is helped along more than a slur
+static constexpr double kJump = 0.06;       // of overblow, ahead of itself 60 ms ago; twice that is a whole one
 static constexpr double kBack = 0.08;       // overblow: the jet is as good as back
 
 Radiation::Radiation(double outputRate, double leastRate) : rate(outputRate) {
@@ -78,6 +80,9 @@ void Flute::start(int midi, double loudness, double r, const Style& style, std::
   ratioSteps = 0;
   waiting = 0;
   overblow = style.overblow;
+  behind = near = overblow;
+  cameFrom = startsOn(overblow);
+  jumped = 0;
   note.start(column, loudness, r, style, seed);
   jet.start(column, note.next(), r, seed ^ 0x5bd1e995u);
   jet.setNoise(style.noise);
@@ -108,7 +113,7 @@ void Flute::slurTo(int midi, double loudness, double r) {
   jet.change(column, r, kFingers);
 }
 
-void Flute::setOverblow(double v) {
+void Flute::setOverblow(double v, double seconds) {
   const double before = overblow;
   overblow = v;
   note.setOverblow(v);
@@ -116,6 +121,16 @@ void Flute::setOverblow(double v) {
   if (startsOn(v) != startsOn(before)) jet.setNudge(nominalHz(fingered) * ratio * startsOn(v));
   // Low notes can hang on to the octave when the jet has turned back.
   if (v < kBack && before >= kBack) note.steer();
+  // A jump: it has got well ahead of where it was a moment ago. Once it has arrived, the note is aimed.
+  behind += (v - behind) * (1 - std::exp(-seconds / 0.06));
+  near += (v - near) * (1 - std::exp(-seconds / 0.008));
+  jumped = std::max(jumped, std::abs(v - behind));
+  if (std::abs(v - near) > 0.02) return;
+  // The bigger the jump, the more firmly.
+  const double firmly = std::clamp((jumped - kJump) / kJump, 0.0, 1.0);
+  if (firmly > 0 && startsOn(v) != cameFrom) note.steer(kFirmly * firmly);
+  jumped = 0;
+  cameFrom = startsOn(v);
 }
 
 void Flute::moveTo(double loudness, double r, double seconds) {

@@ -16,8 +16,8 @@ listening.
 | **7. How the low notes respond** | One set of rules for all notes came with PRs 4 and 6. Left: how easily the low notes play, if the owner finds them hard. May not be needed | No audible step in a chromatic scale at any loudness; no note more than twice as slow as its neighbours. *Listening* |
 | **8. Air and techniques** (done) | Breath noise as on the real flute and as a control, breathed attacks, puffs, flutter-tongue, harmonics by turning the jet. No notes above C7: the research has no fingerings for them | Each is playable and none breaks ordinary notes |
 | **9. Mics and room** (done) | A pair of modelled microphones after the horn's, hearing the lips and the open holes separately. synthkit's reverb and EQ; level with the horn | The mics match the full calculation; the default place keeps the approved tone. *Listening* |
-| **10. Overtones and the player's lips** (this one) | After a blind test against the Iowa flute (8 of 8 told apart): the overtones it lacked, their slow drift, a vibrato that shifts the tone | A second blind test is harder. *Listening* |
-| **11. Players, presets, keyswitches** | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; more presets, some with *Overblow*; `links`; the page in order | A section sounds like several players. *Listening* |
+| **10. Overtones and the player's lips** (done) | After a blind test against the Iowa flute (8 of 8 told apart): the overtones it lacked, their slow drift, a vibrato that shifts the tone | A second blind test is harder. *Listening* |
+| **11. Players, presets, modulation** (this one) | Ensembles as synthkit multis, each player a different person in a different seat, as the horn has; nine more presets; `links`; the newest synthkit; 4 LFOs, 2 shapes, 8 routes (the owner asked for the LFOs and shapes) | A section sounds like several players. *Listening* |
 | **12. Performance and v0.1.0** | Worst case in the browser, the voice limit, SIMD or not, Ableton Live 11 | Tagged release |
 
 Gaps found in synthkit become small PRs there. What is learned here goes back
@@ -311,6 +311,24 @@ written confirmation before a commercial release.
 - **Still shorter than the real one:** the player swells into many notes, soft ones most, over 0.1 to 0.35 s.
 - **Speed:** eight at ff in the browser 3.1x real time (3.3 before).
 
+## Learned in PR 11
+
+- **synthkit 893cc47 to 7d75d63** changes no sample of the 13 test renders.
+- **Players** work as the horn's do (`player`, `player.loose`), with a vibrato depth, a brightness and a breathiness of their own besides tuning, strength, timing and
+  vibrato rate. At 50 %, four flutes on two notes were up to 15 cents and 20 ms apart, and uncorrelated. The sizes are judgement. At 0 (the default)
+  the renders are bit for bit as before.
+- **A seat changes the tone as well as the place,** since each flute points at the mics from another angle: on one note the four differ by 2 to 7 dB, with Looseness at 0 as
+  well. Over the range each is within 2 dB of the others, and the part levels make up for that.
+- **Quick jumps in *Overblow* stuck,** as a sounding harmonic holds on: *Bugle Calls* stayed on the third. A change of more than about 10 % within 60 ms now gets a nudge, firmer than a slur's, at
+  the harmonic it goes to (65 of 66 jumps land there or on the next). Slow slides are as they were. The nudge grows with
+  the jump, as all or nothing made a modulation near the threshold unpredictable.
+- **`--check` compares buffer sizes on the alphabetically first preset,** in slices of 50 ms. With *Bugle Calls* first it sat at its 1.5 dB limit: a shape's step falls up to a
+  block earlier or later, and a slice across a jump hears that. Whole notes of it agree within 0.2 dB. The preset's category now sorts later, so *Flute Chords* is the one checked. Which preset
+  it plays isn't in API.md: for synthkit.
+- **A voice panned to the right by its own LFO** would have lost its room, as the kit's level was worked out from the left. Both sides count now.
+- **Speed:** four flutes run at 8x real time natively, one at about 25. `bench-web.cjs` can't play a multi, so in the browser it is an estimate: about 4x. For PR 12.
+- **No keyswitches:** nothing here needs one yet.
+
 ## Listening log
 
 | Round | The owner heard | What was measured | Change |
@@ -326,3 +344,4 @@ written confirmation before a commercial release.
 | PR 8, *Overblow* | "Sounds good!" Next, something like the horn's mics | | PR 9 |
 | PR 9 | "Sounds good!" Then the blind test, 8 of 8: "noticeably more overtones in the real flute", like *Overblow* "but more controlled and modest"; upper harmonics "modulate in and out gently"; the vibrato "subtly shifts the tone" | | PR 10 |
 | PR 10, second blind test | "harder at points"; "I had to really pay attention". At the start of the real notes more of an overtone and a bit more breath, perhaps a dynamic mismatch or a tired player. On A4 the overtone shifting "a little too far"; "overall the adjustments were a big improvement" | | air before soft notes; steadier soft notes |
+| PR 10, third version | "I think we've hit a sweet spot here." For the ensembles: the latest synthkit, three more LFOs, two shapes | | PR 11 |

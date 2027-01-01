@@ -479,7 +479,7 @@ static void overblowing(double rate) {
       const int blocks = static_cast<int>(2 * rate / 64);
       for (int i = 0; i <= blocks; ++i) {
         const double t = 2.0 * i / blocks;
-        f.setOverblow(t < 1 ? t : 2 - t);
+        f.setOverblow(t < 1 ? t : 2 - t, 64 / rate);
         f.moveTo(loudness, 1, 64 / rate);
         f.render(block.data(), 64);
       }
@@ -489,6 +489,37 @@ static void overblowing(double rate) {
       if (steady(x, 0.0, rate, midi).right) ++back;
       else std::printf("  %d at %.1f stays at %.2f\n", midi, loudness, strongest(x, 0.2, rate, midi));
     }
+  // A quick jump to another harmonic lands there or near it, and back on the note.
+  int jumps = 0, moved = 0, home = 0;
+  for (int midi = kLowestNote; midi <= 69; ++midi) {
+    f.start(midi, 0.55, 1, Style{1, 1, 1}, static_cast<std::uint32_t>(midi * 3));
+    f.render(x.data(), static_cast<int>(x.size()));
+    double v = 0;
+    for (double to : {0.34, 0.53, 0.0, 0.53, 0.34, 0.0}) {
+      for (int i = 0; i < static_cast<int>(0.3 * rate / 64); ++i) {
+        v += (to - v) * (1 - std::exp(-64 / (0.02 * rate)));
+        f.setOverblow(v, 64 / rate);
+        f.moveTo(0.55, 1, 64 / rate);
+        f.render(block.data(), 64);
+      }
+      f.render(x.data(), static_cast<int>(x.size()));
+      ++jumps;
+      const auto sp = spectrum(x.data(), static_cast<int>(0.25 * rate), 1 << 16);
+      const double df = rate / (1 << 16);
+      std::vector<double> h;
+      for (int k = 1; k <= 8; ++k) {
+        const double at = k * nominalHz(midi) / df;
+        h.push_back(*std::max_element(sp.begin() + static_cast<std::ptrdiff_t>(at * 0.97), sp.begin() + static_cast<std::ptrdiff_t>(at * 1.04)));
+      }
+      const double top = *std::max_element(h.begin(), h.end());
+      int lowest = 1;
+      while (h[static_cast<std::size_t>(lowest - 1)] < 0.2 * top) ++lowest;
+      if (to == 0 ? lowest == 1 : std::abs(lowest - startsOn(to)) <= 1 && lowest > 1) ++moved;
+      if (to == 0 && lowest == 1) ++home;
+    }
+  }
+  std::printf("jumps: %d of %d land on the harmonic asked for or the next; %d of 22 come home\n", moved, jumps, home);
+  check(moved >= 0.9 * jumps && home >= 20, "quick jumps land");
   std::printf("overblown: at least %d harmonics on each note to C5; %d of %d are near a harmonic; %d of %d come back\n", fewest, clean, asked, back, notes);
   check(fewest >= 3 && clean >= 0.97 * asked && back >= 0.95 * notes, "low notes overblow and come back");
 }

@@ -6,19 +6,66 @@
   "pluginCode": "Flut",
   "vendorCode": "Tend",
   "patchVersion": 1,
-  "defaultZone": { "key": [59, 96] },
+  "defaultZone": {
+    "key": [
+      59,
+      96
+    ]
+  },
   "features": {
     "voices": 8,
-    "voiceModes": ["legato", "mono", "poly"],
+    "voiceModes": [
+      "legato",
+      "mono",
+      "poly"
+    ],
     "standardEnvelopes": 0,
     "ampEnv": false,
-    "standardLfos": 1,
-    "modSlots": 4,
+    "standardLfos": 4,
+    "shapes": 2,
+    "modSlots": 8,
     "tempoInPatch": true,
     "multi": true,
     "sustainPedal": false,
     "counter": false,
     "echo": false
   },
-  "categories": ["Solo"]
+  "categories": [
+    "Solo",
+    "Techniques",
+    "Rhythm and Motion",
+    "Players"
+  ],
+  "links": {
+    "params": [
+      "dynamics",
+      "attack",
+      "release",
+      "vibrato.depth",
+      "vibrato.rate",
+      "vibrato.delay",
+      "air",
+      "puff",
+      "overtones",
+      "wander",
+      "steady",
+      "overblow",
+      "flutter",
+      "player.loose",
+      "mic.angle",
+      "mic.elevation",
+      "mic.distance",
+      "mic.width",
+      "mic.aim"
+    ],
+    "default": [
+      "dynamics",
+      "attack",
+      "vibrato.depth",
+      "air",
+      "overtones",
+      "mic.angle",
+      "mic.distance"
+    ]
+  }
 }

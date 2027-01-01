@@ -1,0 +1,42 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Turning Player",
+  "params": {
+    "mic.angle": 0,
+    "mic.distance": 1.2,
+    "mic.width": 60,
+    "room.amount": 38,
+    "lfo1.shape": 6,
+    "lfo1.rate": 0.25,
+    "lfo2.shape": 0,
+    "lfo2.rate": 0.11,
+    "lfo3.shape": 6,
+    "lfo3.rate": 0.4,
+    "lfo4.shape": 6,
+    "lfo4.rate": 0.6
+  },
+  "mod": [
+    {
+      "src": "lfo1",
+      "dst": "mic.angle",
+      "amt": 0.22
+    },
+    {
+      "src": "lfo2",
+      "dst": "mic.distance",
+      "amt": 0.15
+    },
+    {
+      "src": "lfo3",
+      "dst": "overtones",
+      "amt": 0.12
+    },
+    {
+      "src": "lfo4",
+      "dst": "vibrato.depth",
+      "amt": 0.15
+    }
+  ]
+}

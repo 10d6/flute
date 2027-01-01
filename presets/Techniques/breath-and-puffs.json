@@ -1,0 +1,22 @@
+{
+  "synthkit": 1,
+  "synth": "concert-flute",
+  "patchVersion": 1,
+  "name": "Breath and Puffs",
+  "params": {
+    "dynamics": 30,
+    "dynamics.vel": 80,
+    "attack": 5,
+    "attack.vel": 90,
+    "puff": 100,
+    "air": 230,
+    "vibrato.depth": 25,
+    "release": 0.09,
+    "mic.aim": 0,
+    "mic.angle": 15,
+    "mic.distance": 0.5,
+    "room.space": 1,
+    "room.amount": 30,
+    "master": 5
+  }
+}
